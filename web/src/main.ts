@@ -456,7 +456,10 @@ async function boot(): Promise<void> {
     },
   });
   // Over the map, top-left: search, then the applied-filter chips beside it.
-  mapEl.append(h('div', { class: 'map-top' }, searchBox.el, new ActiveFilters(store).el));
+  const mapTop = h('div', { class: 'map-top' }, searchBox.el, new ActiveFilters(store).el);
+  mapEl.append(mapTop);
+  // The rail's panels open below that bar, however many rows its chips wrap to (a narrow window with a parcel open).
+  new ResizeObserver(() => mapEl.style.setProperty('--map-top-bottom', `${mapTop.offsetTop + mapTop.offsetHeight}px`)).observe(mapTop);
 
   /** A starter screen: keeps the counties already picked, sets the rest, and opens the owners list. */
   function applyStarter(id: string): void {

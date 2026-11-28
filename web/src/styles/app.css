@@ -664,7 +664,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .rail-gap { flex: 1; }
 
 /* ---- Pop-up panels: one at a time, under the search box ---- */
-.rail-panels { position: absolute; left: 12px; top: 64px; bottom: calc(var(--results-h, 0px) + 12px); z-index: 6; width: var(--pop-w); display: flex; flex-direction: column; pointer-events: none; }
+.rail-panels { position: absolute; left: 12px; top: calc(var(--map-top-bottom, 56px) + 8px); bottom: calc(var(--results-h, 0px) + 12px); z-index: 6; width: var(--pop-w); display: flex; flex-direction: column; pointer-events: none; }
 .rail-panel { pointer-events: auto; display: flex; flex-direction: column; min-height: 0; max-height: 100%; background: rgba(12, 12, 12, 0.98); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
 .rp-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 10px 12px 20px; border-bottom: 1px solid var(--line); }
 .rp-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
