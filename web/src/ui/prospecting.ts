@@ -6,8 +6,6 @@ import { describeScreen, type SavedScreen, type ScreenRepository, type ScreenSta
 import { loadUi, saveUi, type Store } from '../state';
 import type { AppState, Manifest, PresetId } from '../types';
 import { area, coverageLine, prospectingRules } from './facts';
-import { stepTag } from './filters';
-import { infoTip } from './infotip';
 
 export interface ProspectingHandlers {
   /** The current screen, including the map view. */
@@ -118,8 +116,13 @@ export class ProspectingPanel {
       return h(
         'li',
         null,
-        h('label', { class: 'switch' }, input, h('span', { class: 'switch-track', 'aria-hidden': 'true' }), h('span', { class: 'switch-label' }, p.label, count)),
-        infoTip(p.label.toLowerCase(), () => presetInfo(p.id, manifest)),
+        h(
+          'label',
+          { class: 'switch', title: presetInfo(p.id, manifest) },
+          input,
+          h('span', { class: 'switch-track', 'aria-hidden': 'true' }),
+          h('span', { class: 'switch-label' }, p.label, count),
+        ),
       );
     };
     const presets = h('ul', { class: 'presets' }, PRESETS.filter((p) => !isSignalPreset(p.id)).map(toggleRow));
@@ -127,17 +130,7 @@ export class ProspectingPanel {
       ? h(
           'div',
           { class: 'deal-signals' },
-          h(
-            'div',
-            { class: 'field-label' },
-            'Deal signals',
-            infoTip(
-              'deal signals',
-              `From state business records, the tax roll, county sale records, FEMA flood maps and county tax lists${
-                manifest.signals?.sources.sec || manifest.signals?.sources.flr ? ', SEC loan reports and the state’s federal lien registry' : ''
-              }. Each parcel shows its signals with the source and date; Help lists every source.`,
-            ),
-          ),
+          h('div', { class: 'field-label' }, 'Deal signals'),
           h('ul', { class: 'presets' }, PRESETS.filter((p) => isSignalPreset(p.id) && presetAvailable(p.id, manifest)).map(toggleRow)),
         )
       : null;
@@ -170,11 +163,10 @@ export class ProspectingPanel {
     this.el = h(
       'details',
       { class: 'sec prospecting', 'data-sec': 'prospecting' },
-      h('summary', null, stepTag(3), h('span', { class: 'sec-title' }, 'Owner signals'), this.sum, icon('chevron', 16)),
+      h('summary', null, h('span', { class: 'sec-title' }, 'Signals'), this.sum, icon('chevron', 16)),
       h(
         'div',
         { class: 'sec-body' },
-        h('p', { class: 'cap pre-cap' }, 'Signs an owner may be ready to talk. Turn on any mix: a parcel must match them all.'),
         presets,
         signals,
       ),
@@ -186,25 +178,19 @@ export class ProspectingPanel {
     this.savedEl = h(
       'details',
       { class: 'sec saved-sec', 'data-sec': 'saved' },
-      h('summary', null, h('span', { class: 'sec-title' }, 'Saved screens'), this.savedSum, icon('chevron', 16)),
+      h('summary', null, h('span', { class: 'sec-title' }, 'Saved searches'), this.savedSum, icon('chevron', 16)),
       h(
         'div',
         { class: 'sec-body' },
-        h(
-          'p',
-          { class: 'cap pre-cap' },
-          'A screen is everything you have set: filters, signals, search, the list and the map view.',
-          infoTip('saved screens', 'Saved in this browser only for now. Use Copy link to send a screen to someone else: the link reopens it exactly.'),
-        ),
         this.list,
         this.form,
         h(
           'div',
           { class: 'saved-actions' },
-          h('button', { type: 'button', class: 'btn ghost sm', onclick: () => this.showForm(true) }, icon('save', 14), 'Save this screen'),
+          h('button', { type: 'button', class: 'btn ghost sm', onclick: () => this.showForm(true) }, icon('save', 14), 'Save this search'),
           h('button', { type: 'button', class: 'btn ghost sm', onclick: () => this.handlers.copyLink() }, icon('link', 14), 'Copy link'),
         ),
-        h('div', { class: 'field-label starters-label' }, 'Or start from an example'),
+        h('div', { class: 'field-label starters-label' }, 'Examples'),
         h(
           'ul',
           { class: 'saved starters' },
@@ -264,7 +250,7 @@ export class ProspectingPanel {
   private renderList(): void {
     clear(this.list);
     if (!this.screens.length) {
-      this.list.append(h('li', { class: 'saved-empty' }, 'Nothing saved yet.'));
+      this.list.append(h('li', { class: 'saved-empty' }, 'Nothing saved yet. Saved searches stay in this browser; Copy link shares one.'));
       return;
     }
     for (const sc of this.screens) {

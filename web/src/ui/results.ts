@@ -68,6 +68,7 @@ export class ResultsPanel {
   private toggleBtn: HTMLButtonElement;
   private toggleLabel: HTMLElement;
   private exportBtn: HTMLButtonElement;
+  private groupSelect: HTMLSelectElement;
   private bodyEl: HTMLElement;
   private timer = 0;
   private related = new Map<string, string>();
@@ -111,6 +112,18 @@ export class ResultsPanel {
       view: scopeBtn('view', 'In map view', 'Only matching parcels inside the current map view'),
     };
     this.summary = h('span', { class: 'rs-summary' });
+    // How owners are grouped: by owner name, or by mailing address (the sponsor behind single-asset LLCs).
+    this.groupSelect = h(
+      'select',
+      {
+        class: 'rs-group',
+        'aria-label': 'Group owners by',
+        title: 'By name groups parcels with the same owner name. By mailing address groups parcels mailed to the same address, which often shows the sponsor behind single-asset LLCs.',
+        onchange: () => this.store.set({ ownerGroup: this.groupSelect.value === 'addr' ? 'addr' : 'name' }),
+      },
+      h('option', { value: 'name' }, 'Owners by name'),
+      h('option', { value: 'addr' }, 'Owners by mailing address'),
+    ) as HTMLSelectElement;
     this.exportBtn = h(
       'button',
       { type: 'button', class: 'btn ghost sm rs-export', 'aria-label': 'Export CSV', onclick: () => void this.exportCsv() },
@@ -129,6 +142,7 @@ export class ResultsPanel {
         'header',
         { class: 'rs-bar' },
         h('div', { class: 'rs-tabs', role: 'tablist' }, this.tabButtons.owners, this.tabButtons.parcels),
+        this.groupSelect,
         this.summary,
         h('div', { class: 'seg seg-sm rs-scope', role: 'radiogroup', 'aria-label': 'Which matching parcels' }, this.scopeButtons.all, this.scopeButtons.view),
         this.exportBtn,
@@ -143,6 +157,7 @@ export class ResultsPanel {
       if (s.filters !== prev.filters || s.search !== prev.search) this.syncIdle();
       if (s.filters !== prev.filters || s.search !== prev.search || s.ownerGroup !== prev.ownerGroup) this.schedule();
       if (s.selection !== prev.selection || s.ownerFocus !== prev.ownerFocus || s.ownerGroup !== prev.ownerGroup) this.syncActive(true);
+      if (s.ownerGroup !== prev.ownerGroup) this.groupSelect.value = s.ownerGroup;
     });
   }
 
@@ -233,6 +248,8 @@ export class ResultsPanel {
       this.scopeButtons[s].setAttribute('aria-checked', String(this.scope === s));
     }
     this.ownersTable.el.hidden = this.tab !== 'owners';
+    this.groupSelect.hidden = this.tab !== 'owners' || !this.open;
+    this.groupSelect.value = this.store.get().ownerGroup;
     this.parcelsTable.el.hidden = this.tab !== 'parcels';
     this.toggleLabel.textContent = this.open ? 'Close' : 'View list';
     this.toggleBtn.classList.toggle('solid', !this.open);

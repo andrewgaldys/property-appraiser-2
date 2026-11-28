@@ -21,10 +21,8 @@ import { EntityCard } from './ui/entityCard';
 import { SignalChips } from './ui/signalChips';
 import { FilterPanel } from './ui/filters';
 import { HelpDialog } from './ui/help';
-import { FirstVisitHint } from './ui/hint';
 import { Legend } from './ui/legend';
 import { OwnerProfile } from './ui/ownerProfile';
-import { OwnersPanel } from './ui/owners';
 import { ProspectingPanel } from './ui/prospecting';
 import { Rail } from './ui/rail';
 import { ResultsPanel } from './ui/results';
@@ -174,7 +172,7 @@ async function boot(): Promise<void> {
     onOwnerProfile: () => {
       if (current) void openOwner(refForRecord(current.rec));
     },
-  }, aerial, entityCard, new SignalChips(data, manifest), new DebtCard(data, manifest));
+  }, aerial, data, entityCard, new SignalChips(data, manifest), new DebtCard(data, manifest));
 
   // Owner profile: the drawer-sized panel the parcel drawer opens on top of.
   const profile = new OwnerProfile(manifest, {
@@ -210,10 +208,7 @@ async function boot(): Promise<void> {
       },
       onSelect: (props: TileProps) => void select(props.pid, { hint: props }),
       onClear: () => clearSelection(),
-      onStats: (s) => {
-        panel.setStats(s);
-        owners.setStats(s);
-      },
+      onStats: (s) => panel.setStats(s),
     },
     tooltip,
   );
@@ -223,7 +218,11 @@ async function boot(): Promise<void> {
 
   // The page is the map. A slim rail opens everything else as one pop-up panel at a time.
   const rail = new Rail(document.getElementById('rail')!, mapEl, {
-    onList: () => results.toggle(),
+    onList: () => {
+      // One thing at a time: the list replaces an open panel.
+      if (!results.isOpen) rail.open(null);
+      results.toggle();
+    },
     onHelp: () => help.open(),
     onPanel: (id) => {
       if (id) results.preload(); // totals and match counts read the parcel table
@@ -236,7 +235,7 @@ async function boot(): Promise<void> {
   };
   window.addEventListener('resize', () => mapc.setLeftInset(rail.inset()));
 
-  const panel = new FilterPanel({ filters: rail.body('filters'), insights: rail.body('insights'), map: rail.body('map') }, manifest, store, {
+  const panel = new FilterPanel({ filters: rail.body('filters'), insights: h('div'), map: rail.body('map') }, manifest, store, {
     onCounties: (codes) => {
       const boxes = codes.map((code) => manifest.counties.find((x) => x.code === code)?.bbox).filter((b): b is Bbox => !!b);
       if (!boxes.length) return;
@@ -254,7 +253,7 @@ async function boot(): Promise<void> {
       mapc.fitBbox(b, { maxZoom: 15.3, pitch: store.get().extrude === 'flat' ? 0 : 55 });
     },
     onShowResults: () => {
-      closePanelOnPhone();
+      rail.open(null);
       results.show('owners');
     },
   });
@@ -264,15 +263,6 @@ async function boot(): Promise<void> {
   store.subscribe((s, prev) => {
     if (s.filters !== prev.filters) rail.setFilterCount(filterCount(s.filters));
   });
-
-  // Insights: Top owners under the live totals.
-  const owners = new OwnersPanel(manifest, data, store, {
-    onPick: (row) => {
-      closePanelOnPhone();
-      void openOwner({ kind: row.kind, id: row.id }, { fit: false });
-    },
-  });
-  panel.slot('insights').append(owners.el);
 
   // Owner signals are step 3 of Filters; saved and starter screens have a panel of their own.
   const prospecting = new ProspectingPanel(manifest, store, new LocalScreenRepository(), {
@@ -339,12 +329,10 @@ async function boot(): Promise<void> {
   // Search: owners, addresses, parcel IDs, property types, mailing addresses ("/" from anywhere).
   const searchBox = new SearchBox(manifest, data, store, {
     onShowSet: (set) => {
-      firstHint.dismiss();
       store.set({ search: set });
       mapc.fitBbox(set.bbox, { maxZoom: 16 });
     },
     onSelectParcel: (pid) => {
-      firstHint.dismiss();
       void select(pid, { fly: true });
     },
   });
@@ -360,17 +348,6 @@ async function boot(): Promise<void> {
     rail.open(null);
     results.show('owners');
   }
-  const firstHint = new FirstVisitHint(
-    mapEl,
-    manifest,
-    { onStarters: () => rail.open('saved'), onHelp: () => help.open() },
-    !linked && !hashParam('p') && !hashParam('o'),
-  );
-  // The hint has done its job once someone filters.
-  store.subscribe((s, prev) => {
-    if (firstHint.visible && s.filters !== prev.filters) firstHint.dismiss();
-  });
-
   if (import.meta.env.DEV) {
     // Dev-only handle for console debugging (stripped from production builds).
     (window as unknown as Record<string, unknown>).__pa2 = { map: mapc.map, store, data };
@@ -385,7 +362,6 @@ async function boot(): Promise<void> {
     const my = ++token;
     const prev = store.get();
     const hint = opts.hint;
-    firstHint.dismiss();
     const samePortfolio =
       !!prev.selection &&
       !!hint &&
@@ -440,7 +416,6 @@ async function boot(): Promise<void> {
 
   /** Open an owner profile: spotlight its parcels on the map and frame them. */
   async function openOwner(ref: OwnerRef, opts: { fit?: boolean } = {}): Promise<void> {
-    firstHint.dismiss();
     let ix = data.loadedIndex;
     if (!ix) {
       toast('Loading owner data…', 1200);

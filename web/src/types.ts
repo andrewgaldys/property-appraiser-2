@@ -100,6 +100,26 @@ export interface Manifest {
   signals?: SignalsManifest;
   /** Securitized loans and federal liens per parcel (absent until the pipeline's debt stage has run). */
   debt?: DebtManifest;
+  /** Every roll field, transfer, flood zone and coast distance per parcel (pipeline/build_records.py). */
+  records?: RecordsManifest;
+}
+
+/** The full property record per parcel: see pipeline/build_records.py and src/roll.ts. */
+export interface RecordsManifest {
+  schema: string;
+  generated_at: string;
+  url: string;
+  shard_hex: number;
+  row: string[];
+  /** Roll field names, indexed by the keys of each row's roll object. */
+  fields: string[];
+  /** Roll values published only when they differ from their reference field. */
+  same_as: Record<string, string>;
+  assessment_year?: string | null;
+  /** Where each transfer came from, indexed by its last element. */
+  sale_sources: string[];
+  sources: Record<string, SignalSource>;
+  parcels: number;
 }
 
 /** Debt records per parcel: see pipeline/build_debt.py. */

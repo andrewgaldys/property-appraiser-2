@@ -1,5 +1,4 @@
 import { clear, h, type Child } from '../dom';
-import { infoTip } from './infotip';
 
 export interface Column<T> {
   id: string;
@@ -66,7 +65,7 @@ export class VirtualTable<T> {
       this.head.append(
         h(
           'div',
-          { class: `vt-th${c.align === 'right' ? ' r' : ''}`, role: 'columnheader', 'aria-sort': c.sort ? sortLabel : null },
+          { class: `vt-th${c.align === 'right' ? ' r' : ''}`, role: 'columnheader', 'aria-sort': c.sort ? sortLabel : null, title: c.info ?? null },
           c.sort
             ? h(
                 'button',
@@ -75,7 +74,7 @@ export class VirtualTable<T> {
                 h('span', { class: 'vt-arrow', 'aria-hidden': 'true' }, on ? (this.sortState.dir === 1 ? '↑' : '↓') : ''),
               )
             : h('span', null, c.label),
-          c.info ? infoTip(c.label.toLowerCase(), c.info) : null,
+
         ),
       );
     }

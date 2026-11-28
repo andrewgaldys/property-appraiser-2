@@ -415,10 +415,13 @@ def after_build(parcels: Path, out: Path) -> None:
     # Debt records (SEC loans already fetched, lien files already downloaded) need the state records'
     # matches; deal signals use both when there are any, and every other source regardless.
     from build_debt import run as build_debt
+    from build_records import run as build_records
     from build_signals import run as build_signals
 
     build_debt(parcels=parcels, out=out)
     build_signals(parcels=parcels, out=out)
+    # The full property records (every roll field, transfers, flood zone): from the last --fetch.
+    build_records(parcels=parcels, out=out)
 
 
 def main() -> int:

@@ -13,12 +13,11 @@ A Python pipeline pulls the parcels from the Florida Statewide Cadastral layer (
 - **Owners & parcels tables** (under the map): every parcel matching the screen and search, across all six counties or only the map view, grouped into owners with related entities, parcel counts, value, building SF, asset classes, prospecting signals, longest and average hold, and mailing address. Sortable, linked to the map both ways, and exportable to CSV for a CRM or mail merge.
 - **State business records** (Sunbiz): company owners are matched to the Florida Division of Corporations' free quarterly data files. The parcel panel and the owner profile show the entity's status (active, annual report overdue, administratively dissolved, inactive), filing date, last annual report, officers or managers and registered agent, and how sure the match is. The owner profile lists **related entities via** each principal: other owners whose records name the same person or company. Every owner also keeps a link to Sunbiz's own search to verify it.
 - **Owner profiles**: everything an owner holds in the six counties, a mini map, an acquisition timeline (last priced sale of each parcel), average hold, asset-class mix, mailing addresses and related entities; CSV export of the holdings.
-- **Map first**: the page opens as the map, a search box and a slim rail. Filters, Insights, Saved screens and Map options each open from the rail as one pop-up panel at a time; the Owners list and the guide open from it too. On phones the rail is a bottom bar and panels rise from it.
+- **Map first**: the page opens as the map, a search box and a slim rail: *Filters*, *List*, *Saved*, *Map* and *Help*. One thing opens at a time (opening the list closes a panel). On phones the rail is a bottom bar and panels rise from it.
 - **Search** (top-left of the map, or press `/`): owner names, site addresses, cities, parcel IDs (dashed or not), property types and shared mailing addresses. Results come back grouped as owners, mailing addresses and parcels; pick one parcel to fly to it, or show an owner, a mailing address or every match on the map as a removable filter.
-- **Top owners in view**: who controls the parcels on screen, after filters, ranked by assessed value, with each owner's share and the top five's combined share (ownership concentration). Group by owner name, or by mailing address to see the sponsor behind single-asset LLCs. Click an owner to open their most valuable parcel and spotlight the portfolio.
-- **Panels** (from the rail). *Filters*: a guided flow of *01 Location* (any mix of counties, north to south, and each county's largest markets), *02 Asset class*, *03 Owner signals*, then *More filters* (minimum years held, minimum lot size, maximum building-to-land value, nominal-value parcels), with a **See matching owners** button and the match count pinned at the bottom. *Insights*: live totals for the map view and Top owners. *Saved*: saved screens and four one-click starter screens. *Map*: basemap, satellite lens, what height and color show, and the legend. Explanations sit behind ⓘ buttons, and **Help** (or the ? key) explains the workflow, the map and each county's data coverage.
-- **Applied filters** show as removable chips beside the search box ("Showing …"), with *Reset all*, and the Filters button carries their count; when nothing matches, the map says so and offers a reset. A one-line first-visit strip points to the starter lists and the guide.
-- **Property drawer**, most decision-relevant first: address, asset class and use, then assessed market value, building SF, lot, residential units, last sale, years held and owner; then the aerial, value and building details, sale and hold, and the **true-owner portfolio** across all six counties (matched on normalized owner name *or* mailing address). Identifiers and legal text fold into *More details*; empty fields are left out.
+- **Panels** (from the rail). *Filters*: *Location* (any mix of counties, north to south, and a *Go to a city* menu), *Property type*, *Signals* (owner and deal signals), then *More filters* (minimum years held, minimum lot size, maximum building-to-land value, nominal-value parcels), with **Show the list** and the match count pinned at the bottom. *Saved*: saved searches and four examples. *Map*: basemap, satellite lens, what height and color show, and the legend. Panels carry no explainers: a filter's rule shows on hover, and **Help** (or the ? key) explains the workflow, the map and each source.
+- **Applied filters** show as removable chips beside the search box ("Showing …"), with *Reset all*, and the Filters button carries their count; when nothing matches, the map says so and offers a reset.
+- **Property page** (click a parcel): the type, address, city and parcel ID, four key numbers (market value, building SF or units, lot, year built), then tabs of plain label and value rows holding every field on record. *Overview*: the aerial, type, owner, last sale, hold, assessed value, flood zone, distance to the coast and the parcel's signals. *Building & land*: year built and effective year, building area, buildings, units, floor area ratio, construction quality and class, last inspection, lot area and acres, land use and the county's own use code, how the land is valued, location (township, range and section, census tract, neighborhood and market area, taxing district, coordinates), the legal description and identifiers. *Value & tax*: market, land, building and special-feature values, new construction and demolitions, assessed and taxable values (school and non-school), how far assessment sits below market, and how the roll classifies the value. *Sales*: every transfer on file with price and sale type, and recording details (book and page or instrument, vacant or improved, multi-parcel) where the roll has them. *Owner*: name, mailing address, state of domicile, the state business record and the owner's other properties across all six counties. *Liens* (only when there are any). A field a parcel does not have is left out.
 - One-click, print-styled **Property Brief** (Letter, Save as PDF) with a 3D view and an aerial, plus shareable parcel links (`#…&p=<parcel id>`).
 
 > `web/public/data/` holds real public tax-roll records, including owner names and owner mailing addresses as the county property appraisers publish them.
@@ -54,6 +53,7 @@ pipeline/
   build_fdor.py                    alternative: FDOR NAL + SDF + parcel polygon files -> web/public/data
   build_entities.py                Sunbiz quarterly files + the joined roll -> web/public/data/entities (state business records)
   build_debt.py                    securitized loans (SEC CMBS reports) and federal liens (state registry) -> web/public/data/debt
+  build_records.py                 every roll field, every transfer, flood zone and coast distance per parcel -> web/public/data/records
   build_signals.py                 deal signals (entity status, holds, values, flood, coast, tax certificates, debt) -> web/public/data/signals
   generate_sample_data.py          synthetic sample -> web/public/data (+ --emit-raw: FDOR-format test files)
   build_tiles.py                   re-tile from pipeline/out/parcels.parquet (e.g. after installing tippecanoe)
@@ -229,14 +229,14 @@ The palette is muted for the black basemap and validated as a set for a map, whe
 - **Labels** (zoom 15+): house number over building SF; where labels collide, higher-value parcels win.
 - **Tooltip**: assessed market value ("Nominal value" for nominal parcels), site address, subtype (e.g. "Multifamily 10+ units" or the DOR description, such as "Community Shopping Center"), owner, then county, SF, units and years held.
 - **Legend** (in the Map panel): class swatches with counts in "Asset class" mode; the metric ramp plus "Outline: asset class" in the other color modes.
-- **Interface**: black and white. Near-black surfaces in a few steps (map ground `#0b0b0b`, panels `#0d0d0d`), white text and white active states, neutral grays that keep WCAG AA contrast; the asset-class colors are the only hues (plus amber for nominal-value warnings). IBM Plex Sans in sentence case for words, IBM Plex Mono for numbers, IDs and the small uppercase section labels. No text is under 12 px, and secondary text keeps at least 5.7:1 contrast. Nothing sits on the map by default except search, the zoom controls and the map credit. While a screen is filtered and the list is closed, a small pill shows the owner and parcel counts with *View list*; open, the list is a sheet along the bottom whose bar adapts to its own width. The parcel panel leads with the assessed value and puts *Owner profile* and *Look up on Sunbiz* under the owner. A fresh visit centers on the parcels themselves (the markets, weighted by size), not on the bounding box. Breakpoint: below 720 px the rail becomes a bottom bar, panels become sheets, and the parcel panel is a bottom sheet.
+- **Interface**: black and white. Near-black surfaces in a few steps (map ground `#0b0b0b`, panels `#0d0d0d`), white text and white active states, neutral grays that keep WCAG AA contrast; the asset-class colors are the only hues (plus amber for nominal-value warnings). IBM Plex Sans in sentence case for words, IBM Plex Mono for numbers, IDs and the small uppercase section labels. No text is under 12 px, and secondary text keeps at least 5.7:1 contrast. Nothing sits on the map by default except search, the zoom controls and the map credit. While a screen is filtered and the list is closed, a small pill shows the owner and parcel counts with *View list*; open, the list is a sheet along the bottom whose bar adapts to its own width. Headings are short and in sentence case; explanations live in hover titles and Help, not on screen. A fresh visit centers on the parcels themselves (the markets, weighted by size), not on the bounding box. Breakpoint: below 720 px the rail becomes a bottom bar, panels become sheets, and the property page is a bottom sheet that scrolls as one, with its tabs pinned.
 
 ## Search
 
 The search box floats at the top-left of the map (`/` focuses it from anywhere). It matches what you type against owner names, site addresses and cities, parcel IDs, property types (the DOR use description: "hotel", "warehouse") and the shared mailing addresses from the owner index.
 - **Matching.** Both sides are normalized the same way: uppercase, punctuation dropped, street types and directions abbreviated ("Street" → `ST`, "West" → `W`, "Trust" → `TR`). Every word you type must start a word in the field it matches, so "651 hibiscus" finds 651 HIBISCUS ST and "cityplace ret" finds CITYPLACE RETAIL LLC. Abbreviated words must match whole words ("trust" never matches TRUCKING). Parcel IDs match on their letters and digits, so `74-43-43-21-13-004-0060` works.
 - **Results** are grouped: a *Show all N matches on the map* row, then owners (by owner name, with their total parcels and value), mailing addresses (parcels, owner names, agent flag) and parcels (best first: parcel ID, then address, then owner, then other matches; by value within each).
-- **Picking** a parcel flies to it and opens the drawer. Picking an owner, a mailing address or *Show all* shows those parcels on the map as a filter and frames them: a chip names the search, the In-view totals and Top owners count only those parcels, and the chip's ×, the box's × or *Reset all* clears it. More than 10,000 matches asks for another word.
+- **Picking** a parcel flies to it and opens its property page. Picking an owner, a mailing address or *Show all* shows those parcels on the map as a filter and frames them: a chip names the search, the list counts only those parcels, and the chip's ×, the box's × or *Reset all* clears it. More than 10,000 matches asks for another word.
 - **Keyboard:** ↑/↓ to move, Enter to pick (the first row by default), Esc to close.
 - **Index.** Search reads `index.json`, the same parcel table the results use (see below), plus the shared mailing addresses. The map filter uses a `match` expression on parcel IDs, which MapLibre compiles to a lookup table.
 
@@ -281,10 +281,10 @@ A linked search that no longer matches anything, or now matches more than 10,000
 
 ## Owners & parcels tables
 
-The rail's **Owners** button (or *View list* on the pill that appears once a screen is filtered) opens two tables of the current screen's results: every parcel that matches the filters, screens and search, in all six counties (**All matching**) or only inside the current view (**In map view**). The Filters panel's *See matching owners* button opens it too.
+The rail's **List** button (or *View list* on the pill that appears once a screen is filtered) opens two tables of the current screen's results: every parcel that matches the filters, screens and search, in all six counties (**All matching**) or only inside the current view (**In map view**). The Filters panel's *Show the list* button opens it too.
 The tables run on `index.json` in the browser and use exactly the map's filter rules (`web/src/results.ts` `matcher` mirrors `web/src/map/layers.ts` `filterExpr`), so a screen covers parcels the map has not loaded yet. Only the rows on screen are drawn, so all 46,733 parcels scroll smoothly.
 
-- **Owners**: one row per owner group, with the grouping set by Top owners' *By name / By address* toggle. **By name** groups the normalized owner name. **By address** groups the normalized mailing address, which shows the sponsor behind single-asset LLCs.
+- **Owners**: one row per owner group, grouped by the bar's *Owners by name / Owners by mailing address* menu. **By name** groups the normalized owner name. **By address** groups the normalized mailing address, which shows the sponsor behind single-asset LLCs.
   - Registered-agent and manager addresses never form an owner group; their parcels fall back to the owner name. These are the 11 addresses shared by 25 or more owner names, listed as `owners.agent_addr_keys` in the manifest.
   - Columns: owner, related entities, parcels (matching, of the owner's total), assessed value, building SF, asset classes, signals, longest hold, average hold and mailing address. Related entities are other owner names at a shared mailing address, one hop and agent addresses excluded; they are shown for context and never added into the row's totals.
   - **Longest hold** shows minimums as "57+". **Average hold** counts exact holds only and says how many it used, e.g. "10 yrs, 50 of 54".
@@ -297,7 +297,7 @@ The tables run on `index.json` in the browser and use exactly the map's filter r
 
 ## Owner profiles
 
-Opening an owner (from a table row, Top owners, a parcel's *Owner profile* button or a link) shows everything the group holds in the six counties, whatever the filters:
+Opening an owner (from a table row, a parcel's *Owner profile* button or a link) shows everything the group holds in the six counties, whatever the filters:
 - Totals (parcels, assessed market value, building SF, units or lot area) and holds: average of the exact holds (with how many are exact) and the longest hold, as a minimum where it predates the records.
 - **Where they own**: a mini map of the parcels, class-colored.
 - **Asset class mix**: one bar by assessed value, with parcels, value and share per class.
@@ -356,6 +356,21 @@ Opening a parcel shows a **Look up on Sunbiz** button under the owner, and again
 
 **Not yet.** Year-over-year value jumps need the prior-year rolls (requested from the Department of Revenue); tax delinquency covers only Palm Beach's county-held certificates until the six Tax Collectors' lists arrive.
 
+## Property records
+
+The base build fetches the roll fields the map, lists and filters need. [pipeline/build_records.py](pipeline/build_records.py) adds the rest of each parcel's record for the property page, the way the state-record, debt and signal stages add theirs (the base bundle and tiles are not rebuilt):
+
+- **Every field of the state tax-roll record** (122 in the Florida Statewide Cadastral service; labels and code meanings from the Department of Revenue's 2026 NAL user's guide): assessed and taxable values for school and non-school purposes, special-feature, new-construction and demolition values, how the value is classified (non-homestead 10% cap, homestead, agricultural, conservation, historic, working waterfront), construction quality and class, last inspection, how the land is valued, the county's own use code, township, range and section, census block group, neighborhood and market area, taxing district, the roll's two latest sales with their recording details, owner domicile, fiduciary and homestead-transfer fields, alternate keys and special circumstances. The Department's own processing fields (roll sequence and submission IDs, statistical strata, the roll type) are left out.
+- **Every transfer** in the county sale records (the same histories the hold periods use, nominal deeds included).
+- **The FEMA flood zone** at the lot (the 1% zone covering most of it and its share, or the zone at its center) and **the distance to the coast** (both from the signals stage's caches).
+
+```bash
+python pipeline/build_records.py --fetch   # download every roll field (attributes only, about 2 minutes, cached), then publish
+python pipeline/build_records.py           # publish from the cache
+```
+
+Outputs `web/public/data/records/<shard>.json` (about 35 MB in 256 shards; a parcel's values that repeat another, such as a school assessed value equal to the market value, are stored as "same as" bits, and each record lists only the fields it has) and `manifest.json` "records". A data build runs it after the signals, from the last fetch.
+
 ## Debt & liens
 
 [pipeline/build_debt.py](pipeline/build_debt.py) adds what public records state exactly about a parcel's debt; nothing is estimated (no guessed maturities, rates or balances).
@@ -372,18 +387,6 @@ python pipeline/build_debt.py                                                   
 Outputs: `pipeline/out/debt/` (`cmbs_fl.json`, the Florida loans; `loans.csv` and `loans_unmatched.csv`, every property and why it did or did not match; `liens.csv`; `report.json`, counts per county) and `web/public/data/debt/<shard>.json` with `manifest.json` "debt". A data build runs it (without fetching) between the state records and the signals.
 
 **In the app.** A parcel with a securitized loan or a federal lien gets a *Debt & liens* section: the loan's standing, maturity (and any extension), balance, rate, special servicer, DSCR, occupancy, lender, the deal or deals holding it with the report date and a link to the SEC filing, and how the parcel was matched. The Filters panel adds *Loan maturing within 24 months* (shown once SEC loans are loaded) and *Legal or debt distress*; the parcel CSV exports add loan and lien columns. Most commercial loans sit with banks and insurers and are never reported publicly, so most parcels show no loan.
-
-## Top owners on the map
-
-The Insights panel ranks the owners of the parcels in the map view, after every filter, by assessed market value: each row shows the owner, parcel count, residential units, value and share of the value in view, with a bar scaled to the leader.
-The footer gives the top five owners' combined share, a quick read on ownership concentration. Pan, zoom or change a filter and the ranking follows.
-
-- **Totals come from the parcel index**, not from the dots on screen: every parcel inside the map's bounds that passes the screen, exact at any zoom and in step with the table's *In map view*. Until the index has loaded (a few seconds after the map), parcel zooms count the drawn parcels and wider views show "…".
-
-- **By name** groups parcels whose normalized owner names match (`owner_name_key` in the tiles).
-- **By address** groups parcels mailed to the same normalized address (`owner_addr_key`), which often reveals the sponsor behind single-asset LLCs: downtown West Palm Beach puts CityPlace's four entities together (17 parcels, $390M). Rows note how many other owner names share the address, and flag addresses shared by 25+ names as a likely registered agent or manager.
-- Parcels with no portfolio key are their own row (an owner with one parcel). Nominal-value parcels follow the *Count nominal-value parcels* switch.
-- Clicking a row opens that owner's most valuable parcel in view and spotlights the portfolio on the map.
 
 ## Satellite imagery
 

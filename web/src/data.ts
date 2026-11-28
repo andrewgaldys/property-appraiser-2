@@ -1,6 +1,7 @@
 import type { GeoJSONSourceSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { RESIDENTIAL_CLASSES } from './config';
 import type { DebtRecord } from './debt';
+import { decodeRecord, type PropertyRecord, type RawRecordRow } from './roll';
 import { toEntity, type EntityLink, type EntityMatch, type EntityRecord, type PrincipalGroup } from './entities';
 import { buildIndex, type ParcelIndex, type RawIndex } from './parcelIndex';
 import type { SignalHit } from './signals';
@@ -174,6 +175,21 @@ export class DataStore {
       conf: Number(r[at('conf')] ?? 0),
       facts: (r[at('facts')] as Record<string, unknown> | null) ?? null,
     }));
+  }
+
+  // ---- Full property records (manifest.records) -----------------------------------------------
+
+  private recordShards = new Map<string, Promise<{ rows: Record<string, unknown> }>>();
+
+  /** One parcel's full record: every roll field, its transfers, flood zone and coast distance.
+   *  `ref`: the base record's market and assessed values, which some roll values repeat. */
+  async record(pid: string, ref: { JV: number | null; AV_NSD: number | null }): Promise<PropertyRecord | null> {
+    const spec = this.manifest.records;
+    if (!spec) return null;
+    const shard = fnv1a32(pid).slice(0, spec.shard_hex);
+    const s = await this.cached(this.recordShards, shard, () => this.json<{ rows: Record<string, unknown> }>(spec.url.replace('{shard}', shard)));
+    const row = s.rows[pid];
+    return row ? decodeRecord(row as RawRecordRow, this.manifest, ref) : null;
   }
 
   // ---- Debt records (manifest.debt) ------------------------------------------------------------

@@ -15,7 +15,7 @@ import { compact, int, money, shortDate } from '../format';
 import { nominalMax } from '../map/layers';
 import { loadUi, saveUi, type Store } from '../state';
 import type { AppState, Bbox, Filters, Manifest, ViewStats } from '../types';
-import { INFO, countyCodes, coverageDetail, coverageExample, coverageLine } from './facts';
+import { INFO, countyCodes } from './facts';
 import { infoTip } from './infotip';
 
 export interface FilterPanelHandlers {
@@ -143,12 +143,12 @@ export class FilterPanel {
     this.store.set({ filters: { ...this.store.get().filters, ...patch } });
   }
 
-  private section(id: SectionId, title: string, step: number | null, ...body: Child[]): HTMLDetailsElement {
+  private section(id: SectionId, title: string, _step: number | null, ...body: Child[]): HTMLDetailsElement {
     const sum = h('span', { class: 'sec-sum' });
     const el = h(
       'details',
       { class: 'sec', 'data-sec': id },
-      h('summary', null, stepTag(step), h('span', { class: 'sec-title' }, title), sum, icon('chevron', 16)),
+      h('summary', null, h('span', { class: 'sec-title' }, title), sum, icon('chevron', 16)),
       h('div', { class: 'sec-body' }, body),
     ) as HTMLDetailsElement;
     el.open = this.ui.sections[id];
@@ -179,16 +179,22 @@ export class FilterPanel {
     if (key === this.marketsKey && this.markets.childElementCount) return;
     this.marketsKey = key;
     clear(this.markets);
-    for (const c of this.marketList(counties)) {
-      this.markets.append(
-        h(
-          'button',
-          { type: 'button', class: 'market', title: `Fly to ${c.name}`, onclick: () => this.handlers.onMarket(c.bbox) },
-          h('span', { class: 'market-name' }, c.name),
-          h('span', { class: 'n' }, `${COUNTY_META[c.county]?.short ?? ''} · ${int(c.count)}`),
-        ),
-      );
-    }
+    const list = this.marketList(counties);
+    const select = h(
+      'select',
+      {
+        class: 'market-select',
+        'aria-label': 'Go to a city',
+        onchange: () => {
+          const c = list[Number(select.value)];
+          if (c) this.handlers.onMarket(c.bbox);
+          select.value = '';
+        },
+      },
+      h('option', { value: '' }, 'Go to a city…'),
+      list.map((c, i) => h('option', { value: String(i) }, `${c.name} · ${int(c.count)}`)),
+    ) as HTMLSelectElement;
+    this.markets.append(select);
   }
 
   private render(): void {
@@ -308,7 +314,6 @@ export class FilterPanel {
         ...extra,
       );
 
-    const coverage = coverageLine(m);
     const max = nominalMax(m);
 
     // ---- Filters panel: where, what, who, then the way to the list --------------------------------
@@ -318,38 +323,31 @@ export class FilterPanel {
       this.section(
         'where',
         'Location',
-        1,
+        null,
         h('div', { class: 'chips county-chips', role: 'group', 'aria-label': 'Counties, north to south' }, this.allCounties, this.countyChips.map((c) => c.el)),
-        h('div', { class: 'field-label markets-label' }, 'Jump to a market'),
         this.markets,
       ),
-      this.section('classes', 'Asset class', 2, h('div', { class: 'chips' }, this.allChip, this.chips.map((c) => c.el))),
+      this.section('classes', 'Property type', null, h('div', { class: 'chips' }, this.allChip, this.chips.map((c) => c.el))),
       this.slots.signals,
       this.section(
         'screens',
         'More filters',
         null,
-        rangeRow(
-          'Min years held',
-          hold,
-          infoTip('years held', () => coverageDetail(m)),
-          coverage ? h('p', { class: 'cap' }, coverage, ` Older holds show as a minimum, like “${coverageExample(m)}”.`) : null,
-        ),
+        rangeRow('Min years held', hold),
         rangeRow('Min lot size', lot),
-        rangeRow('Max building-to-land value', btl, infoTip('building-to-land value', INFO.btl), btl.cap),
+        rangeRow('Max building-to-land value', btl, null, btl.cap),
         h(
           'div',
           { class: 'toggle-row' },
           h(
             'label',
-            { class: 'switch' },
+            {
+              class: 'switch',
+              title: `Parcels assessed under ${money(max)} (${int(nominalCount)} here) are usually common areas or sub-parcels whose value sits on a neighbor. Value filters and totals leave them out unless this is on.`,
+            },
             this.nominalToggle,
             h('span', { class: 'switch-track', 'aria-hidden': 'true' }),
             h('span', { class: 'switch-label' }, 'Count nominal-value parcels'),
-          ),
-          infoTip(
-            'nominal-value parcels',
-            `Parcels assessed under ${money(max)} (${int(nominalCount)} in this dataset) are usually common areas, condo-style or sub-parcels whose value sits on a neighboring parcel, like CityPlace’s $100 parcels.\n\nThey stay on the map and keep their badge in the parcel panel, but value filters and the totals leave them out unless this is on.`,
           ),
         ),
       ),
@@ -359,9 +357,7 @@ export class FilterPanel {
         h(
           'button',
           { type: 'button', class: 'btn solid cta-btn', onclick: () => this.handlers.onShowResults() },
-          icon('table', 15),
-          'See matching owners',
-          icon('arrow', 14),
+          'Show the list',
         ),
         this.ctaCount,
         this.resetBtn,

@@ -92,6 +92,14 @@ export class HelpDialog {
             )
           : null,
         m.debt ? h('li', null, h('b', null, m.debt.sources.sec ? 'Debt & liens: ' : 'Liens: '), debtNote(m)) : null,
+        m.records
+          ? h(
+              'li',
+              null,
+              h('b', null, 'Property records: '),
+              `every field of each parcel’s state tax-roll record (${m.records.assessment_year ?? m.source.tax_roll_year ?? ''} roll, Florida Statewide Cadastral), every transfer in the county sale records, the FEMA flood zone and the distance to the coast. The Department of Revenue’s internal processing codes are left out.`,
+            )
+          : null,
         h('li', null, h('b', null, 'Owner lookups: '), 'the Sunbiz buttons open the Florida Division of Corporations’ own search. The app never queries it.'),
         h('li', null, h('b', null, 'Updated: '), `${shortDate(m.generated_at)}. Public records can lag or contain errors: confirm with the county before you rely on a figure.`),
       ),
@@ -115,9 +123,9 @@ export class HelpDialog {
           h(
             'ol',
             { class: 'help-steps' },
-            step(1, 'Pick where and what', 'Open Filters and choose counties and asset classes. The map updates as you go.'),
-            step(2, 'Turn on owner signals', 'Long-term holders, out-of-area owners, estates and trusts, small portfolios, underbuilt sites. Mix them: a parcel has to match them all.'),
-            step(3, 'Work the owners list', 'Open the Owners list, sort it, open an owner to see everything they hold, look them up on Sunbiz, and export a call or mail list.'),
+            step(1, 'Filter', 'Open Filters: counties, property types, signals and more. The map updates as you go.'),
+            step(2, 'Open a property', 'Click any parcel for its full record: building and land, value and taxes, every sale on file, the owner and their company record, liens.'),
+            step(3, 'Work the list', 'Open List to sort owners or properties, open an owner to see everything they hold, and export a CSV.'),
           ),
         ),
         h(
@@ -128,7 +136,7 @@ export class HelpDialog {
             'ul',
             { class: 'help-notes' },
             h('li', null, 'Each block is one parcel. ', h('b', null, 'Height'), ' is its assessed market value and ', h('b', null, 'color'), ' is its asset class. Change either, the basemap, or see the legend under Map.'),
-            h('li', null, h('b', null, 'Click a parcel'), ' for its record: value, size, last sale, years held, the owner and everything else they own.'),
+            h('li', null, h('b', null, 'Click a parcel'), ' for its full record, in tabs: overview, building and land, value and tax, sales, owner and liens.'),
             h('li', null, 'Scroll to zoom. Drag with the right mouse button, or with two fingers, to tilt and turn.'),
             h('li', null, 'Shortcuts: ', h('kbd', null, '/'), ' search, ', h('kbd', null, 'S'), ' satellite lens, ', h('kbd', null, '?'), ' this guide, ', h('kbd', null, 'Esc'), ' close a panel.'),
           ),

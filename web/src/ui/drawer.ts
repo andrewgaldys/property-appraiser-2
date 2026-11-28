@@ -1,32 +1,15 @@
 import { CLASS_BADGE, CLASS_COLORS, CLASS_FALLBACK, CLASS_SHORT, COUNTY_META } from '../config';
-import { appendAll, clear, copyButton, h, icon, type Child } from '../dom';
-import { acres, int, money, moneyFull, parcelId, pct, saleDate, sqft, titleCase } from '../format';
+import type { DataStore } from '../data';
+import { clear, copyButton, h, icon, type Child } from '../dom';
+import { acres, compact, int, money, moneyFull, parcelId, pct, psf, ratio, saleDate, signedPct, sqft, titleCase } from '../format';
+import { classifiedRows, floodText, qualLong, qualShort, recording, rollRows, rollSales, type PropertyRecord, type Transfer } from '../roll';
 import type { Manifest, ParcelRecord, Portfolio, PortfolioItem, TileProps } from '../types';
 import type { AerialCard } from './aerial';
 import type { DebtCard } from './debtCard';
 import type { EntityCard } from './entityCard';
-import type { SignalChips } from './signalChips';
-import {
-  INFO,
-  area,
-  holdInfo,
-  isNominal,
-  parentSite,
-  physicalFacts,
-  portfolioMetrics,
-  portfolioSummary,
-  saleFacts,
-  signals,
-  unitsApply,
-  valueFacts,
-  type Fact,
-} from './facts';
-import { infoTip } from './infotip';
+import { area, holdInfo, isNominal, parentSite, portfolioMetrics, portfolioSummary, signals, unitsApply } from './facts';
 import { entityBadge, lookupRow } from './lookups';
-
-/** Asset-class badge: the class color carries identity, the label repeats it in text. */
-const classBadge = (cls: string) =>
-  h('span', { class: 'badge class-badge' }, h('i', { style: { background: CLASS_COLORS[cls] ?? CLASS_FALLBACK } }), CLASS_BADGE[cls] ?? cls);
+import type { SignalChips } from './signalChips';
 
 export interface DrawerHandlers {
   onClose(): void;
@@ -41,75 +24,85 @@ export interface DrawerHandlers {
   onOwnerProfile(): void;
 }
 
-const section = (title: string, ...children: Child[]) => h('section', { class: 'dr-sec' }, h('h3', null, title), ...children);
+type TabId = 'overview' | 'building' | 'value' | 'sales' | 'owner' | 'debt';
+const TABS: { id: TabId; label: string }[] = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'building', label: 'Building & land' },
+  { id: 'value', label: 'Value & tax' },
+  { id: 'sales', label: 'Sales' },
+  { id: 'owner', label: 'Owner' },
+  { id: 'debt', label: 'Liens' },
+];
 
-const label = (f: Fact) => h('dt', null, f.k, f.info ? infoTip(f.k.toLowerCase(), f.info) : null);
+type Row = [string, Child] | null | false | undefined;
 
-const factGrid = (facts: Fact[]) =>
-  facts.length
-    ? h('dl', { class: 'facts' }, facts.map((f) => h('div', { class: 'fact' }, label(f), h('dd', null, f.v, f.sub ? h('small', null, f.sub) : null))))
+/** Label / value rows; rows with nothing to show are left out. */
+function rows(list: Row[]): HTMLElement | null {
+  const items = list.filter((r): r is [string, Child] => !!r && r[1] != null && r[1] !== '' && r[1] !== '—');
+  return items.length
+    ? h('dl', { class: 'pp-rows' }, items.map(([k, v]) => h('div', { class: 'pp-row' }, h('dt', null, k), h('dd', null, v))))
     : null;
-
-/** Land vs. improvement split: one whole, two parts, 2px surface gap, figures beside. */
-function splitBar(r: ParcelRecord): HTMLElement | null {
-  const jv = r.just_value ?? 0;
-  if (jv <= 0 || r.land_value == null) return null;
-  const land = Math.min(r.land_value, jv);
-  const impr = Math.max(jv - land, 0);
-  const landPct = land / jv;
-  return h(
-    'div',
-    { class: 'split' },
-    h(
-      'div',
-      { class: 'split-bar', role: 'img', 'aria-label': `Land ${pct(landPct)} of value, buildings ${pct(1 - landPct)}` },
-      landPct > 0 ? h('span', { class: 'seg-land', style: { flexGrow: String(landPct) } }) : null,
-      landPct < 1 ? h('span', { class: 'seg-impr', style: { flexGrow: String(1 - landPct) } }) : null,
-    ),
-    h(
-      'div',
-      { class: 'split-legend' },
-      h('span', null, h('i', { class: 'sw land' }), 'Land ', h('b', null, pct(landPct)), ` · ${money(land)}`),
-      h('span', null, h('i', { class: 'sw impr' }), 'Buildings ', h('b', null, pct(1 - landPct)), ` · ${money(impr)}`),
-    ),
-  );
 }
 
+/** A titled block of a tab; nothing when it would be empty. */
+function group(title: string | null, ...children: (HTMLElement | null)[]): HTMLElement | null {
+  const kids = children.filter((c): c is HTMLElement => !!c);
+  return kids.length ? h('section', { class: 'pp-group' }, title ? h('h3', null, title) : null, ...kids) : null;
+}
+
+const note = (text: string | null | undefined): HTMLElement | null => (text ? h('p', { class: 'pp-note' }, text) : null);
+const has = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ym = (year: number, month: number) => (month >= 1 && month <= 12 ? `${MONTHS[month - 1]} ${year}` : String(year));
+
+/**
+ * The property page: a header with the four numbers that matter most, then tabs that hold every
+ * field on record (the tax roll, every transfer, the owner and their state record, flood zone,
+ * liens). Rows are plain label and value; anything a parcel does not have is left out.
+ */
 export class Drawer {
   readonly el: HTMLElement;
+  private head: HTMLElement;
+  private tabBar: HTMLElement;
   private scroller: HTMLElement;
-  private top: HTMLElement;
-  private body: HTMLElement;
-  private foot: HTMLElement;
+  private panes = new Map<TabId, HTMLElement>();
+  private tabButtons = new Map<TabId, HTMLButtonElement>();
+  private tab: TabId = 'overview';
   private back: string | null = null;
+  private last: { r: ParcelRecord; portfolio: Portfolio | null | undefined; focus: boolean } | null = null;
+  private rec: PropertyRecord | null = null;
+  private recPid: string | null = null;
+  private recState: 'none' | 'loading' | 'ready' = 'none';
 
   constructor(
     root: HTMLElement,
     private manifest: Manifest,
     private handlers: DrawerHandlers,
     private aerial: AerialCard,
+    private data: DataStore,
     private entity: EntityCard | null = null,
     private signalChips: SignalChips | null = null,
     private debt: DebtCard | null = null,
   ) {
     this.el = root;
-    this.top = h('div', { class: 'dr-top' });
-    this.body = h('div', { class: 'dr-body' });
-    // The aerial card sits between the key facts and the detail sections, and is never rebuilt
-    // (its map persists across selections).
-    this.scroller = h('div', { class: 'dr-scroll' }, this.top, aerial.el, this.body);
-    this.foot = h(
-      'footer',
-      { class: 'dr-foot' },
-      h('button', { type: 'button', class: 'btn solid', onclick: () => this.handlers.onExport() }, icon('print'), 'Export property brief'),
-      h('button', { type: 'button', class: 'btn ghost', title: 'Copy a link to this parcel', onclick: () => this.handlers.onCopyLink() }, icon('link'), 'Copy link'),
-    );
-    const close = h(
-      'button',
-      { type: 'button', class: 'icon-btn dr-close', 'aria-label': 'Close property panel', onclick: () => this.handlers.onClose() },
-      icon('close', 16),
-    );
-    root.append(close, this.scroller, this.foot);
+    this.el.classList.add('pp');
+    this.head = h('header', { class: 'pp-head' });
+    this.tabBar = h('nav', { class: 'pp-tabs', role: 'tablist', 'aria-label': 'Property record' });
+    for (const t of TABS) {
+      const b = h('button', { type: 'button', role: 'tab', class: 'pp-tab', 'aria-selected': 'false', onclick: () => this.setTab(t.id) }, t.label) as HTMLButtonElement;
+      this.tabButtons.set(t.id, b);
+      this.tabBar.append(b);
+      this.panes.set(t.id, h('div', { class: 'pp-pane', role: 'tabpanel', hidden: true }));
+    }
+    this.scroller = h('div', { class: 'pp-scroll' }, ...this.panes.values());
+    root.append(this.head, this.tabBar, this.scroller);
+    if (debt) {
+      // A parcel's liens arrive after it renders: show their tab and the overview's pointer to it.
+      debt.onLoad = (pid, any) => {
+        if (any && this.last?.r.parcel_id === pid) this.render(this.last.r, this.last.portfolio, this.last.focus);
+      };
+    }
   }
 
   get isOpen(): boolean {
@@ -133,158 +126,379 @@ export class Drawer {
     this.back = label;
   }
 
+  private setTab(id: TabId): void {
+    this.tab = id;
+    for (const [tid, b] of this.tabButtons) {
+      b.setAttribute('aria-selected', String(tid === id));
+      b.classList.toggle('on', tid === id);
+    }
+    for (const [tid, p] of this.panes) p.hidden = tid !== id;
+    this.scroller.scrollTop = 0;
+    // On a phone the whole sheet scrolls: bring the tab bar back to the top of it.
+    if (this.el.scrollTop > this.tabBar.offsetTop) this.el.scrollTop = this.tabBar.offsetTop;
+    // The aerial map was laid out while hidden: size it now that it shows.
+    if (id === 'overview' && this.last) this.aerial.show(this.last.r.parcel_id, this.last.r.bbox);
+  }
+
+  private syncDebtTab(pid: string): void {
+    const show = !!this.debt?.enabled && this.debt.hasItems(pid);
+    const b = this.tabButtons.get('debt')!;
+    b.hidden = !show;
+    b.textContent = this.debt?.title ?? 'Liens';
+    if (!show && this.tab === 'debt') this.setTab('overview');
+  }
+
+  private headButtons(): HTMLElement {
+    return h(
+      'div',
+      { class: 'pp-actions' },
+      h('button', { type: 'button', class: 'icon-btn', title: 'Copy a link to this property', 'aria-label': 'Copy link', onclick: () => this.handlers.onCopyLink() }, icon('link', 15)),
+      h('button', { type: 'button', class: 'icon-btn', title: 'Print or save a one-page brief', 'aria-label': 'Export property brief', onclick: () => this.handlers.onExport() }, icon('print', 15)),
+      h('button', { type: 'button', class: 'icon-btn', title: 'Close', 'aria-label': 'Close property panel', onclick: () => this.handlers.onClose() }, icon('close', 15)),
+    );
+  }
+
   private backButton(): HTMLElement | null {
     return this.back
-      ? h('button', { type: 'button', class: 'dr-back', onclick: () => this.handlers.onBack() }, icon('back', 14), h('span', null, `Back to ${this.back}`))
+      ? h('button', { type: 'button', class: 'pp-back', onclick: () => this.handlers.onBack() }, icon('back', 14), h('span', null, `Back to ${this.back}`))
       : null;
   }
 
   showLoading(hint?: TileProps): void {
-    clear(this.top);
-    clear(this.body);
-    this.foot.hidden = true;
-    appendAll(this.top, this.backButton());
-    this.top.append(
-      h(
-        'header',
-        { class: 'dr-head' },
-        h('div', { class: 'dr-badges' }, hint ? classBadge(hint.cls) : null),
-        h('h2', { class: 'dr-addr' }, hint?.addr || 'Loading parcel…'),
-        h('div', { class: 'dr-city skeleton' }, ' '),
-      ),
-      h('div', { class: 'dr-loading' }, h('span', { class: 'spinner' }), 'Loading the tax-roll record'),
+    clear(this.head);
+    this.head.append(
+      this.headButtons(),
+      this.backButton() ?? '',
+      h('div', { class: 'pp-kicker' }, hint ? CLASS_BADGE[hint.cls] ?? hint.cls : ' '),
+      h('h2', { class: 'pp-addr' }, hint?.addr || 'Loading…'),
+      h('div', { class: 'skeleton' }),
     );
+    for (const p of this.panes.values()) clear(p);
+    this.panes.get(this.tab)!.append(h('div', { class: 'dr-loading' }, h('span', { class: 'spinner' }), 'Loading the property record'));
     this.open();
   }
 
   showError(message: string): void {
-    clear(this.top);
-    clear(this.body);
-    this.foot.hidden = true;
+    clear(this.head);
+    this.head.append(this.headButtons());
+    for (const p of this.panes.values()) clear(p);
     this.aerial.hide();
-    this.top.append(h('p', { class: 'dr-error' }, message));
+    this.panes.get(this.tab)!.append(h('p', { class: 'dr-error' }, message));
     this.open();
   }
 
   /** portfolio: undefined = still resolving, null = no other parcels. */
   render(r: ParcelRecord, portfolio: Portfolio | null | undefined, focus: boolean): void {
+    const samePid = this.last?.r.parcel_id === r.parcel_id;
+    const scrollTop = samePid ? this.scroller.scrollTop : 0;
+    this.last = { r, portfolio, focus };
+    if (this.recPid !== r.parcel_id) this.loadRecord(r);
+
+    this.renderHead(r);
     const m = this.manifest;
-    const scrollTop = this.scroller.scrollTop;
-    clear(this.top);
-    clear(this.body);
-    this.foot.hidden = false;
-    const county = COUNTY_META[r.county_code];
-    const nominal = isNominal(r.just_value, m);
-    const hold = holdInfo(r, m);
-    const sig = signals(r, m);
-    this.aerial.show(r.parcel_id, r.bbox);
-
-    // ---- Header + key facts: the decision-relevant read, top to bottom -----------------------
-    const useDesc = r.use_description || CLASS_BADGE[r.asset_class] || r.asset_class;
-    const units = unitsApply(r.asset_class, r.use_code) && r.residential_units ? r.residential_units : null;
-    const keyFacts: { k: string; v: Child; sub?: Child; info?: string; cls?: string }[] = [
-      nominal
-        ? { k: 'Assessed market value', v: 'Nominal', sub: `${moneyFull(r.just_value)} on the roll`, info: INFO.marketValue, cls: 'nominal' }
-        : { k: 'Assessed market value', v: moneyFull(r.just_value), sub: r.tax_roll_year ? `${r.tax_roll_year} roll` : undefined, info: INFO.marketValue },
-      { k: 'Building', v: sqft(r.tot_lvg_area) },
-      { k: 'Lot', v: acres(r.lnd_sqfoot), sub: r.lnd_sqfoot ? `${int(r.lnd_sqfoot)} SF` : undefined },
-      ...(units ? [{ k: 'Residential units', v: int(units), info: INFO.units }] : []),
-      r.last_sale_price != null
-        ? { k: 'Last sale', v: moneyFull(r.last_sale_price), sub: saleDate(r.last_sale_year, r.last_sale_month) }
-        : { k: 'Last sale', v: 'Not on record', cls: 'muted' },
-      { k: 'Years held', v: hold.text, sub: hold.minimum ? 'minimum' : undefined, info: hold.caption, cls: `hold hold-${hold.tier}` },
-    ];
-    const kf = keyFacts.filter((f) => f.v && f.v !== '—');
-    // Under the owner: open everything they hold, and look them up in the state's records.
-    const ownerActions = lookupRow(r.owner_name, r.county_code, true) ?? h('div', { class: 'lookups compact' });
-    ownerActions.prepend(
-      h('button', { type: 'button', class: 'btn solid sm', title: 'Everything this owner holds, with mailing addresses and related entities', onclick: () => this.handlers.onOwnerProfile() }, icon('user', 14), 'Owner profile'),
-    );
-
-    appendAll(
-      this.top,
-      this.backButton(),
-      h(
-        'header',
-        { class: 'dr-head' },
-        h('div', { class: 'dr-badges' }, classBadge(r.asset_class), h('span', { class: 'badge' }, county?.badge ?? String(r.county_code))),
-        h('h2', { class: 'dr-addr' }, r.site_address || 'No site address'),
-        h('div', { class: 'dr-city' }, [titleCase(r.site_city), r.site_zip ? `FL ${r.site_zip}` : 'FL'].filter(Boolean).join(', ')),
-        h(
-          'div',
-          { class: 'dr-use' },
-          h('span', null, useDesc),
-          r.use_code ? h('span', { class: 'use-code' }, `Use code ${r.use_code}`) : null,
-          r.use_code ? infoTip('use code', INFO.useCode) : null,
-        ),
-      ),
-      nominal ? this.nominalNote(r, portfolio) : null,
-      h(
-        'dl',
-        { class: 'key-facts' },
-        kf.map((f) =>
-          h(
-            'div',
-            { class: `kf${f.cls ? ` ${f.cls}` : ''}` },
-            h('dt', null, f.k, f.info ? infoTip(f.k.toLowerCase(), f.info) : null),
-            h('dd', null, h('span', { class: 'kf-v' }, f.v), f.sub ? h('span', { class: 'kf-sub' }, f.sub) : null),
-          ),
-        ),
-        h(
-          'div',
-          { class: 'kf kf-owner' },
-          h('dt', null, 'Owner'),
-          h(
-            'dd',
-            null,
-            h(
-              'button',
-              {
-                type: 'button',
-                class: `owner-name${focus ? ' on' : ''}`,
-                title: 'Highlight every parcel with this owner name or mailing address',
-                'aria-pressed': String(focus),
-                onclick: () => this.handlers.onToggleFocus(),
-              },
-              r.owner_name || 'Owner not reported',
-            ),
-            this.entity?.enabled ? this.entity.badge : null,
-            portfolio ? h('span', { class: 'kf-sub' }, `Portfolio of ${portfolio.exact ? '' : '≥ '}${int(portfolio.total)} parcels (below)`) : null,
-            ownerActions,
-          ),
-        ),
-      ),
-      sig.length ? h('ul', { class: 'signals', 'aria-label': 'Screening flags' }, sig.map((s) => h('li', null, s))) : null,
-      this.signalChips?.enabled ? this.signalChips.show(r.parcel_id) : null,
-    );
-
-    // ---- Detail sections ------------------------------------------------------------------------
-    const valueSection = nominal ? null : section('Value', splitBar(r), factGrid(valueFacts(r, m)));
-    const building = physicalFacts(r);
-    const sales = saleFacts(r, m);
-    const coverage = m.sales_coverage?.[String(r.county_code)];
-
-    this.body.append(
-      ...[
-        valueSection,
-        building.length ? section('Building & lot', factGrid(building)) : null,
-        section(
-          'Sale & hold',
-          h('p', { class: 'cap hold-cap' }, hold.caption),
-          factGrid(sales),
-          coverage?.from
-            ? h('p', { class: 'cap' }, `${county?.name ?? 'County'} sale records are complete from ${coverage.from}.`)
-            : coverage?.depth === 'latest'
-              ? h('p', { class: 'cap' }, `${county?.name ?? 'This county'} publishes each parcel’s latest transfer only, so an earlier sale behind a nominal transfer is not on record here.`)
-              : null,
-        ),
-        this.debt?.enabled ? this.debt.show(r.parcel_id) : null,
-        this.ownerSection(r, portfolio, focus),
-        this.moreDetails(r),
-      ].filter((x): x is HTMLElement => !!x),
-    );
+    const build: Record<TabId, () => (HTMLElement | null)[]> = {
+      overview: () => this.overview(r, portfolio),
+      building: () => this.building(r),
+      value: () => this.value(r, m),
+      sales: () => this.sales(r, m),
+      owner: () => this.owner(r, portfolio, focus),
+      debt: () => this.debtPane(r),
+    };
+    for (const t of TABS) {
+      const pane = this.panes.get(t.id)!;
+      clear(pane);
+      pane.append(...build[t.id]().filter((x): x is HTMLElement => !!x));
+    }
+    this.syncDebtTab(r.parcel_id);
+    if (!this.tabButtons.get(this.tab)!.hidden) this.setTab(this.tab);
+    else this.setTab('overview');
     this.scroller.scrollTop = scrollTop;
     this.open();
+  }
+
+  /** The full roll record, transfers, flood zone and coast distance: fetched once per parcel. */
+  private loadRecord(r: ParcelRecord): void {
+    this.recPid = r.parcel_id;
+    this.rec = null;
+    this.recState = this.manifest.records ? 'loading' : 'none';
+    if (!this.manifest.records) return;
+    const pid = r.parcel_id;
+    this.data.record(pid, { JV: r.just_value ?? null, AV_NSD: r.assessed_value ?? null }).then(
+      (rec) => {
+        if (this.recPid !== pid) return;
+        this.rec = rec;
+        this.recState = 'ready';
+        if (this.last?.r.parcel_id === pid) this.render(this.last.r, this.last.portfolio, this.last.focus);
+      },
+      () => {
+        if (this.recPid !== pid) return;
+        this.recState = 'none';
+      },
+    );
+  }
+
+  private renderHead(r: ParcelRecord): void {
+    const m = this.manifest;
+    const county = COUNTY_META[r.county_code];
+    const nominal = isNominal(r.just_value, m);
+    const use = r.use_description || CLASS_BADGE[r.asset_class] || r.asset_class;
+    const units = unitsApply(r.asset_class, r.use_code) && has(r.residential_units) ? r.residential_units : null;
+    const stats: [string, string][] = [
+      ['Market value', nominal ? 'Nominal' : money(r.just_value)],
+      units ? ['Units', int(units)] : ['Building', has(r.tot_lvg_area) ? `${r.tot_lvg_area >= 100_000 ? compact(r.tot_lvg_area) : int(r.tot_lvg_area)} SF` : '—'],
+      ['Lot', has(r.lnd_sqfoot) ? acres(r.lnd_sqfoot) : '—'],
+      ['Built', has(r.act_yr_blt) ? String(r.act_yr_blt) : '—'],
+    ];
+    clear(this.head);
+    this.head.append(
+      this.headButtons(),
+      this.backButton() ?? '',
+      h(
+        'div',
+        { class: 'pp-kicker' },
+        h('i', { class: 'pp-sw', style: { background: CLASS_COLORS[r.asset_class] ?? CLASS_FALLBACK } }),
+        [use, county?.name].filter(Boolean).join(' · '),
+      ),
+      h('h2', { class: 'pp-addr' }, r.site_address || 'No site address'),
+      h(
+        'div',
+        { class: 'pp-sub' },
+        h('span', null, [titleCase(r.site_city), r.site_zip ? `FL ${r.site_zip}` : 'FL'].filter(Boolean).join(', ')),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'pp-pid',
+            title: 'Copy the parcel ID',
+            onclick: () => void navigator.clipboard?.writeText(r.parcel_id).catch(() => undefined),
+          },
+          parcelId(r.parcel_id, r.county_code),
+          icon('copy', 12),
+        ),
+      ),
+      h(
+        'dl',
+        { class: 'pp-stats' },
+        stats.map(([k, v]) => h('div', { class: `pp-stat${v === 'Nominal' ? ' nominal' : ''}` }, h('dt', null, k), h('dd', null, v))),
+      ),
+    );
+  }
+
+  // ---- Tabs ------------------------------------------------------------------------------------
+
+  private overview(r: ParcelRecord, portfolio: Portfolio | null | undefined): (HTMLElement | null)[] {
+    const m = this.manifest;
+    const hold = holdInfo(r, m);
+    const flags = signals(r, m);
+    const deal = this.signalChips?.enabled ? this.signalChips.show(r.parcel_id) : null;
+    deal?.classList.add('pp-signals');
+    this.aerial.show(r.parcel_id, r.bbox);
+    const debtTab = this.debt?.enabled && this.debt.hasItems(r.parcel_id);
+    return [
+      isNominal(r.just_value, m) ? this.nominalNote(r, portfolio) : null,
+      this.aerial.el,
+      group(
+        null,
+        rows([
+          ['Type', r.use_description || CLASS_BADGE[r.asset_class] || r.asset_class],
+          ['Owner', h('button', { type: 'button', class: 'pp-link', onclick: () => this.setTab('owner') }, r.owner_name || 'Not reported')],
+          ['Last sale', r.last_sale_price != null ? `${moneyFull(r.last_sale_price)} · ${saleDate(r.last_sale_year, r.last_sale_month)}` : 'Not on record'],
+          ['Held', hold.text],
+          ['Assessed value', r.assessed_value != null && !isNominal(r.just_value, m) ? moneyFull(r.assessed_value) : null],
+          ['Flood zone', floodText(this.rec?.flood ?? null)],
+          ['Distance to coast', this.rec?.coast != null ? `${this.rec.coast < 0.1 ? 'Under 0.1' : this.rec.coast.toFixed(1)} mi` : null],
+          debtTab ? [this.debt!.title, h('button', { type: 'button', class: 'pp-link', onclick: () => this.setTab('debt') }, 'On record: see the tab')] : null,
+        ]),
+      ),
+      flags.length || deal ? this.signalGroup(flags, deal) : null,
+    ];
+  }
+
+  private building(r: ParcelRecord): (HTMLElement | null)[] {
+    const rec = this.rec;
+    const units = unitsApply(r.asset_class, r.use_code) && has(r.residential_units) ? r.residential_units : null;
+    const far = has(r.tot_lvg_area) && has(r.lnd_sqfoot) ? (r.tot_lvg_area / r.lnd_sqfoot).toFixed(2) : null;
+    const lat = r.lat?.toFixed(6);
+    const lon = r.lon?.toFixed(6);
+    return [
+      group(
+        'Building',
+        rows([
+          ['Year built', has(r.act_yr_blt) ? String(r.act_yr_blt) : null],
+          ['Effective year built', has(r.eff_yr_blt) && r.eff_yr_blt !== r.act_yr_blt ? String(r.eff_yr_blt) : null],
+          ['Building area', has(r.tot_lvg_area) ? sqft(r.tot_lvg_area) : null],
+          ['Buildings', has(r.no_buldng) ? int(r.no_buldng) : null],
+          ['Residential units', units ? int(units) : null],
+          ['Floor area ratio', far],
+          ...rollRows(rec, ['IMP_QUAL', 'CONST_CLAS', 'DT_LAST_IN']),
+        ]),
+      ),
+      group(
+        'Land',
+        rows([
+          ['Lot area', has(r.lnd_sqfoot) ? `${int(r.lnd_sqfoot)} SF` : null],
+          ['Acres', has(r.lnd_sqfoot) ? (r.lnd_sqfoot / 43560).toFixed(r.lnd_sqfoot >= 435600 ? 1 : 3) : null],
+          ['Land use', r.use_code ? `${r.use_description} (state code ${r.use_code})` : r.use_description],
+          ...rollRows(rec, ['PA_UC', 'LND_UNTS_C', 'NO_LND_UNT', 'PUBLIC_LND', 'PAR_SPLT', 'DISTR_CD', 'DISTR_YR']),
+        ]),
+      ),
+      group(
+        'Location',
+        rows([
+          ['Address', r.site_address],
+          ...rollRows(rec, ['PHY_ADDR2']),
+          ['City', titleCase(r.site_city)],
+          ['ZIP', r.site_zip],
+          ['County', COUNTY_META[r.county_code]?.name ?? String(r.county_code)],
+          ...rollRows(rec, ['TRS', 'CENSUS_BK', 'NBRHD_CD', 'MKT_AR', 'TAX_AUTH_C']),
+          ['Flood zone', floodText(rec?.flood ?? null)],
+          ['Coastal high-hazard (V) share', rec?.flood && rec.flood.v >= 0.05 ? pct(rec.flood.v) : null],
+          ['Distance to coast', rec?.coast != null ? `${rec.coast.toFixed(2)} mi` : null],
+          ['Coordinates', lat && lon ? `${lat}, ${lon}` : null],
+        ]),
+      ),
+      group('Legal description', r.legal_desc ? h('p', { class: 'pp-text' }, r.legal_desc) : null),
+      group('Identifiers', rows([['Parcel ID', parcelId(r.parcel_id, r.county_code)], ...rollRows(rec, ['ALT_KEY', 'PARCELNO', 'SPC_CIR_CD', 'SPC_CIR_YR', 'SPC_CIR_TX'])])),
+      this.recState === 'loading' ? h('div', { class: 'dr-loading sm' }, h('span', { class: 'spinner' }), 'Loading the full roll record') : null,
+    ];
+  }
+
+  private value(r: ParcelRecord, m: Manifest): (HTMLElement | null)[] {
+    const rec = this.rec;
+    const nominal = isNominal(r.just_value, m);
+    const gap = has(r.just_value) && r.assessed_value != null && !nominal ? 1 - r.assessed_value / r.just_value : null;
+    const roll = rec?.roll ?? {};
+    const tv = num(roll.TV_NSD);
+    const year = m.records?.assessment_year ?? (r.tax_roll_year ? String(r.tax_roll_year) : null);
+    return [
+      group(
+        'Market value',
+        rows([
+          ['Market (just) value', moneyFull(r.just_value)],
+          ['Land', r.land_value != null ? moneyFull(r.land_value) : null],
+          ['Buildings and improvements', r.building_value != null ? moneyFull(r.building_value) : null],
+          ...rollRows(rec, ['SPEC_FEAT_', 'NCONST_VAL', 'DEL_VAL', 'JV_CHNG', 'JV_CHNG_CD']),
+          ['Value per building SF', nominal ? null : psf(r.just_value, r.tot_lvg_area)],
+          ['Land value per SF', psf(r.land_value, r.lnd_sqfoot)],
+          ['Building-to-land value', nominal ? null : ratio(r.bldg_to_land_ratio)],
+        ]),
+      ),
+      group(
+        'Assessed and taxable',
+        rows([
+          ['Assessed, non-school', r.assessed_value != null ? moneyFull(r.assessed_value) : null],
+          ...rollRows(rec, ['AV_SD']),
+          ['Taxable, non-school', tv != null ? (tv === 0 ? '$0 (exempt)' : moneyFull(tv)) : null],
+          ['Taxable, school', num(roll.TV_SD) != null ? (num(roll.TV_SD) === 0 ? '$0 (exempt)' : moneyFull(num(roll.TV_SD))) : null],
+          ['Assessed below market', gap != null && gap >= 0.005 ? `${pct(gap)}` : null],
+          ...rollRows(rec, ['SPASS_CD']),
+        ]),
+        note(year ? `${year} tax roll.` : null),
+      ),
+      group('Classification', rows(classifiedRows(rec, r.just_value))),
+      group('Homestead transfer', rows(rollRows(rec, ['ASS_TRNSFR', 'PREV_HMSTD', 'ASS_DIF_TR', 'CONO_PRV_H', 'PARCEL_ID_', 'YR_VAL_TRN', 'APP_STAT', 'CO_APP_STA']))),
+      this.recState === 'loading' ? h('div', { class: 'dr-loading sm' }, h('span', { class: 'spinner' }), 'Loading the full roll record') : null,
+    ];
+  }
+
+  private sales(r: ParcelRecord, m: Manifest): (HTMLElement | null)[] {
+    const hold = holdInfo(r, m);
+    const nominal = isNominal(r.just_value, m);
+    const vsSale = has(r.last_sale_price) && has(r.just_value) && !nominal ? r.just_value / r.last_sale_price - 1 : null;
+    const rec = this.rec;
+    const recorded = rollSales(rec);
+    // Every transfer on file, newest first; the roll's own two latest add their recording details.
+    let transfers: Transfer[] = rec?.sales ?? [];
+    if (!transfers.length && r.last_sale_year) {
+      transfers = [{ year: r.last_sale_year, month: r.last_sale_month ?? 0, price: r.last_sale_price ?? 0, qual: r.last_sale_qual_cd ?? '', source: '' }];
+    }
+    const extra = (t: Transfer) => recorded.find((s) => s.year === t.year && (s.month === t.month || !t.month) && s.price === t.price);
+    for (const s of recorded) {
+      if (!transfers.some((t) => t.year === s.year && t.price === s.price && (t.month === s.month || !t.month))) {
+        transfers = [...transfers, { year: s.year, month: s.month, price: s.price, qual: s.qual, source: 'tax roll' }];
+      }
+    }
+    transfers = [...transfers].sort((a, b) => b.year - a.year || b.month - a.month);
+    const sources = [...new Set(transfers.map((t) => t.source).filter((s) => s && s !== 'latest sale' && s !== 'tax roll'))];
+    const table = transfers.length
+      ? h(
+          'table',
+          { class: 'pp-table' },
+          h('thead', null, h('tr', null, h('th', null, 'Date'), h('th', { class: 'num' }, 'Price'), h('th', null, 'Type'))),
+          h(
+            'tbody',
+            null,
+            transfers.map((t) => {
+              const x = extra(t);
+              const detail = x ? [recording(x), x.vacant, x.multi, x.change ? `Changed after sale: ${x.change.toLowerCase()}` : ''].filter(Boolean).join(' · ') : '';
+              return h(
+                'tr',
+                null,
+                h('td', null, ym(t.year, t.month)),
+                h('td', { class: 'num' }, t.price > 0 ? moneyFull(t.price) : '$0'),
+                h('td', { title: qualLong(t.qual || x?.qual) || null }, qualShort(t.qual || x?.qual) || (t.price < 100 ? 'Nominal transfer' : ''), detail ? h('small', null, detail) : null),
+              );
+            }),
+          ),
+        )
+      : h('p', { class: 'pp-note' }, 'No transfer on record.');
+    return [
+      group(
+        null,
+        rows([
+          ['Last sale', r.last_sale_price != null ? `${moneyFull(r.last_sale_price)} · ${saleDate(r.last_sale_year, r.last_sale_month)}` : 'Not on record'],
+          ['Held', hold.minimum ? `${hold.text} (at least)` : hold.text],
+          ['Sale price per building SF', psf(r.last_sale_price, r.tot_lvg_area)],
+          ['Market value vs. last sale', signedPct(vsSale)],
+        ]),
+      ),
+      group('Transfers', table, note(sources.length ? `From ${sources.join('; ')}.` : null)),
+    ];
+  }
+
+  private owner(r: ParcelRecord, portfolio: Portfolio | null | undefined, focus: boolean): (HTMLElement | null)[] {
+    const lookups = (): Child[] => [lookupRow(r.owner_name, r.county_code)];
+    return [
+      group(
+        null,
+        rows([
+          ['Owner', h('span', { class: 'pp-owner' }, r.owner_name || 'Not reported', entityBadge(r.owner_name))],
+          ['Mailing address', r.owner_addr ? h('span', { class: 'pp-owner' }, r.owner_addr, copyButton(r.owner_addr, 'mailing address')) : null],
+          ...rollRows(this.rec, ['OWN_STATE_', 'FIDU_NAME', 'FIDU_ADDR1', 'FIDU_ADDR2', 'FIDU_CITY', 'FIDU_STATE', 'FIDU_ZIPCD', 'FIDU_CD']),
+        ]),
+        h(
+          'div',
+          { class: 'pp-buttons' },
+          h('button', { type: 'button', class: 'btn solid sm', onclick: () => this.handlers.onOwnerProfile() }, icon('user', 14), 'Owner profile'),
+          h(
+            'button',
+            { type: 'button', class: `btn ghost sm${focus ? ' on' : ''}`, 'aria-pressed': String(focus), onclick: () => this.handlers.onToggleFocus() },
+            icon('focus', 14),
+            focus ? 'Highlighted on map' : 'Highlight on map',
+          ),
+        ),
+      ),
+      group('State business record', this.entity?.enabled ? this.entity.show(r.parcel_id, lookups) : h('div', null, ...lookups().filter((x): x is HTMLElement => x instanceof HTMLElement))),
+      this.portfolioGroup(r, portfolio),
+    ];
+  }
+
+  private debtPane(r: ParcelRecord): (HTMLElement | null)[] {
+    if (!this.debt?.enabled) return [];
+    return [this.debt.show(r.parcel_id)];
+  }
+
+  // ---- Pieces ----------------------------------------------------------------------------------
+
+  /** Screening flags and deal signals in one list (the group hides itself when both are empty). */
+  private signalGroup(flags: string[], deal: HTMLElement | null): HTMLElement {
+    return h(
+      'section',
+      { class: 'pp-group pp-sig' },
+      h('h3', null, 'Signals'),
+      flags.length ? h('ul', { class: 'pp-signals' }, flags.map((s) => h('li', null, s))) : null,
+      deal,
+    );
   }
 
   /** The nominal-value callout, with the valued parcel it most likely belongs to. */
@@ -292,189 +506,65 @@ export class Drawer {
     const parent = parentSite(r, portfolio, this.manifest);
     return h(
       'div',
-      { class: 'notice', role: 'note' },
-      icon('warn', 16),
-      h(
-        'div',
-        null,
-        h('p', { class: 'notice-title' }, 'Nominal assessed value'),
-        h(
-          'p',
-          null,
-          `Assessed at ${moneyFull(r.just_value)}: likely a common-area, condo-style or sub-parcel whose value sits on another parcel. Value figures are hidden, and screens and totals leave it out by default.`,
-        ),
-        portfolio === undefined
-          ? h('p', { class: 'notice-sub' }, 'Looking for its main site…')
-          : parent
-            ? h(
-                'button',
-                { type: 'button', class: 'parent-link', onclick: () => this.handlers.onSelectItem(parent.item) },
-                h('span', null, 'Likely part of ', h('b', null, parent.item.site_address || 'a parcel'), ` · ${money(parent.item.just_value)}`),
-                h('span', { class: 'notice-sub' }, `Same owner, ${Math.round(parent.metres)} m away`),
-                icon('arrow', 14),
-              )
-            : null,
-      ),
+      { class: 'pp-callout', role: 'note' },
+      h('b', null, 'Nominal value'),
+      h('span', null, `Assessed at ${moneyFull(r.just_value)}: most likely common area or part of another parcel.`),
+      parent
+        ? h(
+            'button',
+            { type: 'button', class: 'pp-link', onclick: () => this.handlers.onSelectItem(parent.item) },
+            `Open ${parent.item.site_address || 'the main parcel'} (${money(parent.item.just_value)}, ${Math.round(parent.metres)} m away)`,
+          )
+        : null,
     );
   }
 
-  private ownerSection(r: ParcelRecord, portfolio: Portfolio | null | undefined, focus: boolean): HTMLElement {
-    // Without a state record (none matched, or the bundle has none): the Sunbiz searches and a note.
-    const lookups = (): Child[] => [
-      lookupRow(r.owner_name, r.county_code),
-      h(
-        'p',
-        { class: 'cap' },
-        'Phone and email are not on the tax roll. For a company, Sunbiz lists the registered agent and the managers or officers, with their addresses.',
-      ),
-    ];
-    const block: Child[] = [
-      h('div', { class: 'owner-line' }, h('span', { class: 'owner-name-static' }, r.owner_name || 'Owner not reported'), entityBadge(r.owner_name)),
-      h(
-        'div',
-        { class: 'owner-addr' },
-        h('span', { class: 'owner-addr-k' }, 'Mails to'),
-        h('span', null, r.owner_addr || 'No mailing address on record'),
-        r.owner_addr ? copyButton(r.owner_addr, 'mailing address') : null,
-      ),
-      this.entity?.enabled ? this.entity.show(r.parcel_id, lookups) : lookups(),
-    ];
-    if (portfolio === undefined) {
-      block.push(h('div', { class: 'dr-loading sm' }, h('span', { class: 'spinner' }), 'Finding other parcels with this owner'));
-    } else if (portfolio === null) {
-      block.push(h('p', { class: 'cap' }, `No other parcel in ${area(this.manifest).the} shares this owner name or mailing address.`));
-    } else {
-      block.push(this.portfolioBlock(r, portfolio, focus));
-    }
-    const title = h(
-      'h3',
-      null,
-      'Owner & contact',
-      infoTip(
-        'owner and contact',
-        `Other parcels in ${area(this.manifest).the} with the same owner name or the same normalized mailing address. Shared addresses can belong to a manager or registered agent rather than one owner.`,
-      ),
-    );
-    return h('section', { class: 'dr-sec' }, title, ...block);
-  }
-
-  private portfolioBlock(r: ParcelRecord, p: Portfolio, focus: boolean): HTMLElement {
+  private portfolioGroup(r: ParcelRecord, p: Portfolio | null | undefined): HTMLElement | null {
     const m = this.manifest;
-    const chips: Child[] = [];
-    if (p.byName) chips.push(h('span', { class: 'rchip' }, 'Same name ', h('b', null, int(p.byName.count))));
-    if (p.byAddr) chips.push(h('span', { class: 'rchip' }, 'Same mailing address ', h('b', null, int(p.byAddr.count))));
-    if (p.byAddr && (p.byAddr.names ?? 0) > 1) chips.push(h('span', { class: 'rchip' }, h('b', null, int(p.byAddr.names ?? 0)), ' owner names at this address'));
-    const agent = p.byAddr?.agent
-      ? h('p', { class: 'warn' }, 'Many unrelated-looking owners share this mailing address. It may be a manager or registered agent rather than one beneficial owner.')
-      : null;
+    if (p === undefined) return group('Other properties', h('div', { class: 'dr-loading sm' }, h('span', { class: 'spinner' }), 'Finding them'));
+    if (p === null) return group('Other properties', note(`None in ${area(m).the} with this owner name or mailing address.`));
     const counties = Object.entries(p.counties)
       .sort((a, b) => b[1] - a[1])
       .map(([co, n]) => `${COUNTY_META[Number(co)]?.name ?? co} ${n}`)
       .join(' · ');
-    const metrics = portfolioMetrics(p);
-    const list = h(
-      'ol',
-      { class: 'pf-list' },
-      p.items.map((it) => {
-        const current = it.parcel_id === r.parcel_id;
-        const otherName = it.owner_name && it.owner_name !== r.owner_name;
-        const nominal = isNominal(it.just_value, m);
-        return h(
-          'li',
-          null,
-          h(
-            'button',
-            {
-              type: 'button',
-              class: `pf-item${current ? ' current' : ''}`,
-              'aria-current': current ? 'true' : null,
-              title: current ? 'Selected parcel' : 'Fly to this parcel',
-              onclick: () => this.handlers.onSelectItem(it),
-            },
-            h('i', { class: 'pf-sw', style: { background: CLASS_COLORS[it.asset_class] ?? CLASS_FALLBACK } }),
+    const by: string[] = [];
+    if (p.byName) by.push(`${int(p.byName.count)} by owner name`);
+    if (p.byAddr) by.push(`${int(p.byAddr.count)} by mailing address`);
+    return group(
+      'Other properties',
+      rows([
+        ['Portfolio', portfolioSummary(p)],
+        ['Matched', by.join(', ')],
+        ['Size', portfolioMetrics(p)],
+        ['Counties', counties],
+      ]),
+      p.byAddr?.agent ? note('Many owners share this mailing address: it may be a manager or registered agent rather than one owner.') : null,
+      h('div', { class: 'pp-buttons' }, h('button', { type: 'button', class: 'btn ghost sm', onclick: () => this.handlers.onFitPortfolio(p.items) }, icon('fit', 14), 'Show all on the map')),
+      h(
+        'ol',
+        { class: 'pf-list' },
+        p.items.map((it) => {
+          const current = it.parcel_id === r.parcel_id;
+          const otherName = it.owner_name && it.owner_name !== r.owner_name;
+          return h(
+            'li',
+            null,
             h(
-              'span',
-              { class: 'pf-main' },
-              h('span', { class: 'pf-addr' }, it.site_address || 'No site address'),
+              'button',
+              { type: 'button', class: `pf-item${current ? ' current' : ''}`, 'aria-current': current ? 'true' : null, onclick: () => this.handlers.onSelectItem(it) },
+              h('i', { class: 'pf-sw', style: { background: CLASS_COLORS[it.asset_class] ?? CLASS_FALLBACK } }),
               h(
                 'span',
-                { class: 'pf-sub' },
-                [titleCase(it.site_city), CLASS_SHORT[it.asset_class] ?? it.asset_class, otherName ? it.owner_name : null].filter(Boolean).join(' · '),
+                { class: 'pf-main' },
+                h('span', { class: 'pf-addr' }, it.site_address || 'No site address'),
+                h('span', { class: 'pf-sub' }, [titleCase(it.site_city), CLASS_SHORT[it.asset_class] ?? it.asset_class, otherName ? it.owner_name : null].filter(Boolean).join(' · ')),
               ),
+              isNominal(it.just_value, m) ? h('span', { class: 'pf-val nominal' }, 'Nominal') : h('span', { class: 'pf-val' }, money(it.just_value)),
             ),
-            nominal ? h('span', { class: 'pf-val nominal' }, 'Nominal') : h('span', { class: 'pf-val' }, money(it.just_value)),
-          ),
-        );
-      }),
-    );
-    return h(
-      'div',
-      { class: 'pf' },
-      h('div', { class: 'rchips' }, chips),
-      agent,
-      h(
-        'div',
-        { class: 'pf-sum' },
-        h('div', { class: 'pf-sum-main' }, portfolioSummary(p)),
-        h('div', { class: 'pf-sum-sub' }, [counties, metrics].filter(Boolean).join(' · ')),
-        (p.byName?.nominal ?? 0) + (p.byAddr?.nominal ?? 0) > 0
-          ? h('div', { class: 'pf-sum-sub' }, 'Includes nominal-value parcels (shown as “Nominal”).')
-          : null,
+          );
+        }),
       ),
-      h(
-        'div',
-        { class: 'pf-actions' },
-        h('button', { type: 'button', class: 'btn ghost sm', onclick: () => this.handlers.onFitPortfolio(p.items) }, icon('fit', 14), 'Fit all on map'),
-        h(
-          'button',
-          { type: 'button', class: `btn ghost sm${focus ? ' on' : ''}`, 'aria-pressed': String(focus), onclick: () => this.handlers.onToggleFocus() },
-          icon('focus', 14),
-          focus ? 'Highlighted on map' : 'Highlight on map',
-        ),
-      ),
-      list,
-      p.exact ? null : h('p', { class: 'cap' }, `Showing the ${int(p.items.length)} highest-value parcels.`),
-    );
-  }
-
-  /** Secondary fields, folded away: identifiers, legal text, sources. Empty ones are left out. */
-  private moreDetails(r: ParcelRecord): HTMLElement {
-    const rows: [string, Child][] = [
-      [
-        'Parcel ID',
-        h(
-          'span',
-          { class: 'pid' },
-          h('span', { class: 'mono' }, parcelId(r.parcel_id, r.county_code)),
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'icon-btn sm',
-              title: 'Copy parcel ID',
-              'aria-label': 'Copy parcel ID',
-              onclick: () => void navigator.clipboard?.writeText(r.parcel_id).catch(() => undefined),
-            },
-            icon('copy', 13),
-          ),
-        ),
-      ],
-      ['Land use', r.use_code ? `${r.use_description} (DOR ${r.use_code})` : r.use_description],
-      ['Land value', r.land_value != null ? moneyFull(r.land_value) : ''],
-      ['Building value', r.building_value != null ? moneyFull(r.building_value) : ''],
-      ['Owner mailing address', r.owner_addr],
-      ['Legal description', r.legal_desc],
-      ['Tax roll', r.tax_roll_year ? `${r.tax_roll_year} · ${this.manifest.source.label}` : this.manifest.source.label],
-    ];
-    return h(
-      'details',
-      { class: 'dr-sec more' },
-      h('summary', null, h('span', null, 'More details'), icon('chevron', 16)),
-      h(
-        'dl',
-        { class: 'more-list' },
-        rows.filter(([, v]) => v !== '' && v != null).map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v))),
-      ),
+      p.exact ? null : note(`The ${int(p.items.length)} highest-value of them.`),
     );
   }
 }

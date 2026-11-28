@@ -2,13 +2,12 @@ import { APP_NAME } from '../config';
 import { h, icon } from '../dom';
 
 /** The pop-up panels the rail opens. */
-export type PanelId = 'filters' | 'insights' | 'saved' | 'map';
+export type PanelId = 'filters' | 'saved' | 'map';
 
 const PANELS: { id: PanelId; label: string; title: string; icon: string }[] = [
   { id: 'filters', label: 'Filters', title: 'Filters', icon: 'filters' },
-  { id: 'insights', label: 'Insights', title: 'On the map now', icon: 'chart' },
-  { id: 'saved', label: 'Saved', title: 'Saved screens', icon: 'save' },
-  { id: 'map', label: 'Map', title: 'Map and legend', icon: 'layers' },
+  { id: 'saved', label: 'Saved', title: 'Saved searches', icon: 'save' },
+  { id: 'map', label: 'Map', title: 'Map', icon: 'layers' },
 ];
 
 export interface RailHandlers {
@@ -43,20 +42,20 @@ export class Rail {
       return el;
     };
     this.badge = h('i', { class: 'rail-badge', hidden: true });
-    const filters = button('filters', 'Filters', 'filters', () => this.toggle('filters'), 'Filters: where, what and who');
+    const filters = button('filters', 'Filters', 'filters', () => this.toggle('filters'), 'Filters');
     filters.append(this.badge);
     filters.setAttribute('aria-expanded', 'false');
     rail.append(
       h('div', { class: 'rail-brand', title: APP_NAME, role: 'img', 'aria-label': APP_NAME }, h('div', { class: 'brand-mark', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))),
       filters,
-      button('list', 'Owners', 'table', () => this.handlers.onList(), 'Owners and parcels list'),
+      button('list', 'List', 'table', () => this.handlers.onList(), 'Owners and properties'),
       ...PANELS.filter((p) => p.id !== 'filters').map((p) => {
         const el = button(p.id, p.label, p.icon, () => this.toggle(p.id), p.title);
         el.setAttribute('aria-expanded', 'false');
         return el;
       }),
       h('span', { class: 'rail-gap' }),
-      button('help', 'Help', 'help', () => this.handlers.onHelp(), 'How it works (press ?)'),
+      button('help', 'Help', 'help', () => this.handlers.onHelp(), 'Help and data sources (press ?)'),
     );
 
     const wrap = h('div', { class: 'rail-panels' });

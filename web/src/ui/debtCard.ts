@@ -3,7 +3,6 @@ import { cap, debtNote, loanTrouble, monthYear, relMonths, type DebtRecord, type
 import { clear, extLink, h, icon, type Child } from '../dom';
 import { money, shortDate } from '../format';
 import type { Manifest } from '../types';
-import { infoTip } from './infotip';
 
 /** [label, value, sub, value is words (not a figure)] */
 type Fact = [Child, Child, Child?, boolean?];
@@ -139,43 +138,54 @@ function lienGroups(liens: LienRecord[]): LienRecord[][] {
 }
 
 /**
- * The parcel panel's "Debt & liens" section, loaded once per parcel (re-renders of the same parcel
- * keep it). Hidden when the parcel has neither.
+ * A parcel's securitized loans and federal liens for the property page's Liens tab, loaded once per
+ * parcel (re-renders of the same parcel keep it). `onLoad` reports whether there is anything to show.
  */
 export class DebtCard {
-  readonly el: HTMLElement;
-  private body = h('div', { class: 'debt' });
+  readonly el = h('div', { class: 'debt' });
+  /** Called when a parcel's records arrive: true when it has a loan or a lien. */
+  onLoad: ((pid: string, has: boolean) => void) | null = null;
   private pid: string | null = null;
   private token = 0;
+  private has = false;
 
   constructor(
     private data: DataStore,
     private manifest: Manifest,
-  ) {
-    this.el = h(
-      'section',
-      { class: 'dr-sec', hidden: true },
-      h('h3', null, manifest.debt?.sources.sec ? 'Debt & liens' : 'Liens', infoTip('debt and liens', debtNote(manifest))),
-      this.body,
-    );
-  }
+  ) {}
 
   get enabled(): boolean {
     return !!this.manifest.debt;
   }
 
+  /** What the tab is called: "Debt & liens" once loans are in the bundle, else "Liens". */
+  get title(): string {
+    return this.manifest.debt?.sources.sec ? 'Debt & liens' : 'Liens';
+  }
+
+  /** The note under the tab: where the records come from. */
+  get note(): string {
+    return debtNote(this.manifest);
+  }
+
+  /** Whether the parcel last shown has a loan or lien (false while it loads). */
+  hasItems(pid: string): boolean {
+    return pid === this.pid && this.has;
+  }
+
   show(pid: string): HTMLElement {
     if (pid === this.pid) return this.el;
     this.pid = pid;
+    this.has = false;
     const t = ++this.token;
-    clear(this.body);
-    this.el.hidden = true;
+    clear(this.el);
     const done = (d: DebtRecord | null) => {
       if (t !== this.token) return;
-      clear(this.body);
+      clear(this.el);
       const items = [...(d?.loans ?? []).map((l) => loanBlock(l, this.manifest)), ...lienGroups(d?.liens ?? []).map((g) => lienBlock(g, this.manifest))];
-      this.body.append(...items);
-      this.el.hidden = !items.length;
+      this.el.append(...items);
+      this.has = items.length > 0;
+      this.onLoad?.(pid, this.has);
     };
     this.data.debt(pid).then(done, () => done(null));
     return this.el;
