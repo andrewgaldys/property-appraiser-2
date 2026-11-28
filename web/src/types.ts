@@ -143,6 +143,8 @@ export interface DebtManifest {
   generated_at: string;
   url: string;
   shard_hex: number;
+  /** The shards that have a file (the others hold no records); absent in bundles built before it was added. */
+  shards?: string[];
   /** sec: SEC loan reports · flr: Federal Lien Registry · treasury: the 10-year Treasury yield. */
   sources: Record<string, SignalSource>;
   parcels: number;

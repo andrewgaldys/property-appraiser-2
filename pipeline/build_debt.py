@@ -613,6 +613,8 @@ def write_bundle(out: Path, debt: dict[str, dict], report: dict) -> None:
         "schema": "pa2-debt/1",
         "generated_at": report["generated_at"],
         "url": "debt/{shard}.json", "shard_hex": shard_hex, "hash": "fnv1a32(parcel_id)",
+        # Only shards with a record get a file: the app asks for these and no others.
+        "shards": sorted(shards),
         "sources": report["sources"],
         "parcels": report["parcels"], "per_county": report["per_county"],
     }

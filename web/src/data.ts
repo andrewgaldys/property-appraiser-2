@@ -222,12 +222,16 @@ export class DataStore {
   // ---- Debt records (manifest.debt) ------------------------------------------------------------
 
   private debtShards = new Map<string, Promise<{ rows: Record<string, DebtRecord> }>>();
+  /** The shards that have a file (manifest.debt.shards); null when the bundle does not say. */
+  private debtFiles: Set<string> | null | undefined;
 
   /** One parcel's securitized loans and federal liens; null when it has none on record. */
   async debt(pid: string): Promise<DebtRecord | null> {
     const spec = this.manifest.debt;
     if (!spec) return null;
     const shard = fnv1a32(pid).slice(0, spec.shard_hex);
+    if (this.debtFiles === undefined) this.debtFiles = spec.shards ? new Set(spec.shards) : null;
+    if (this.debtFiles && !this.debtFiles.has(shard)) return null; // no records in this shard, so no file
     const s = await this.cached(this.debtShards, shard, () => this.json<{ rows: Record<string, DebtRecord> }>(spec.url.replace('{shard}', shard)));
     return s.rows[pid] ?? null;
   }
