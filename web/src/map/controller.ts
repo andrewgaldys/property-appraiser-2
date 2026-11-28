@@ -210,7 +210,7 @@ export class MapController {
       if (flat && pitch > 0) this.map.easeTo({ pitch: 0, duration: 700 });
       if (!flat && pitch < 25) this.map.easeTo({ pitch: 55, duration: 900 });
     }
-    if (s.shade !== prev.shade || s.selection !== prev.selection || s.focus !== prev.focus || s.ownerFocus !== prev.ownerFocus)
+    if (s.shade !== prev.shade || s.selection !== prev.selection || s.focus !== prev.focus || s.ownerFocus !== prev.ownerFocus || s.folderFocus !== prev.folderFocus)
       this.applyColors(s);
     if (s.basemap !== prev.basemap || s.lens !== prev.lens || s.shade !== prev.shade) this.applyBasemapMode(s);
     if (s.selection?.pid !== prev.selection?.pid) this.overlay?.setSelected(s.selection?.pid ?? null);

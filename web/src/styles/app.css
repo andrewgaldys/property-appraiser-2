@@ -935,3 +935,55 @@ a.rd-row { color: inherit; text-decoration: none; }
 .rd-pop .maplibregl-popup-close-button:hover { background: none; color: var(--text); }
 .tooltip .rd-title { font-size: 13px; }
 .rail-panel[data-panel="radar"] .rp-body { overflow-y: auto; }
+
+/* ---- Saved parcels: the property page's Save button, the "Save to" picker, the Saved panel's folders ---- */
+.pp-save.on { color: var(--text); border-color: var(--line-strong); }
+.pp-save.on .icon path { fill: currentColor; }
+.sv-pop { position: fixed; z-index: 40; display: grid; gap: 8px; padding: 12px; overflow-y: auto; overscroll-behavior: contain; background: #0e0e0e; border: 1px solid var(--line-strong); border-radius: var(--r-lg); box-shadow: var(--shadow); }
+.sv-pop[hidden] { display: none; }
+.sv-title { font-size: 13px; font-weight: 600; color: var(--muted); }
+.sv-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.sv-row { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-radius: var(--r-sm); font-size: 14px; color: var(--text); cursor: pointer; }
+.sv-row:hover { background: var(--surface-2); }
+.sv-row input { flex: none; margin: 0; accent-color: #f2f2f2; }
+.sv-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-count { font: 12.5px var(--mono); color: var(--muted); }
+.sv-new { display: flex; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.sv-list:empty + .sv-new { padding-top: 0; border-top: 0; }
+.sv-new .saved-input { flex: 1; min-width: 0; padding: 6px 10px; }
+.sv-part { padding: 16px 20px 18px; border-bottom: 1px solid var(--line); }
+.sv-part:last-child { border-bottom: 0; }
+.sv-h { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.rail-panel[data-panel="saved"] .sv-part .sec { border-bottom: 0; }
+.rail-panel[data-panel="saved"] .sv-part .sec-body { padding: 0; }
+.fd-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.fd-folder { border-bottom: 1px solid var(--line); }
+.fd-head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 9px 2px; border: 0; background: none; text-align: left; font-size: 14px; color: var(--text); }
+.fd-head:hover .fd-name { text-decoration: underline; text-underline-offset: 3px; }
+.fd-head .icon { flex: none; color: var(--muted); transform: rotate(-90deg); transition: transform 0.2s; }
+.fd-folder.open .fd-head .icon { transform: none; }
+.fd-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.fd-shown { font-size: 12.5px; color: var(--muted); }
+.fd-count { font: 12.5px var(--mono); color: var(--muted); }
+.fd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 0 10px 22px; }
+.fd-spacer { flex: 1; }
+.fd-actions .icon-btn { color: var(--muted); }
+.fd-actions .icon-btn:hover { color: var(--text); }
+.fd-items { list-style: none; margin: 0; padding: 0 0 8px 22px; display: grid; grid-template-columns: minmax(0, 1fr); }
+.fd-item { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); }
+.fd-open { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 7px 2px; border: 0; background: none; text-align: left; }
+.fd-open:hover .fd-addr { text-decoration: underline; text-underline-offset: 3px; }
+.fd-addr { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; color: var(--text); }
+.fd-sw { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 2px; vertical-align: 1px; }
+.fd-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 15px; font-size: 12.5px; color: var(--muted); }
+.fd-item .icon-btn { flex: none; color: var(--muted); }
+.fd-item .icon-btn:hover { color: var(--text); }
+.fd-items > .saved-empty { padding: 4px 0 6px; }
+.fd-new { margin-top: 12px; }
+.fd-new .fd-form { margin-top: 0; }
+.fd-folder > .fd-form { margin: 8px 0 10px; }
+.fd-folder > .saved-item.confirm { margin: 0 0 10px 22px; border-bottom: 0; }
+.fd-folder > .saved-item.confirm .saved-q { white-space: normal; line-height: 1.4; }
+.af-folder { max-width: min(420px, 100%); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.af-folder > .icon { flex: none; }
+.af-folder > .icon path { fill: currentColor; }

@@ -23,6 +23,10 @@ export interface DrawerHandlers {
   onBack(): void;
   /** Open the owner profile of this parcel's owner. */
   onOwnerProfile(): void;
+  /** The Save button: open the folder picker under it. */
+  onSave(anchor: HTMLElement, r: ParcelRecord): void;
+  /** Names of the folders this parcel is saved in. */
+  savedIn(pid: string): string[];
 }
 
 export type TabId = 'overview' | 'radar' | 'building' | 'value' | 'sales' | 'owner' | 'debt';
@@ -71,6 +75,8 @@ export class Drawer {
   private panes = new Map<TabId, HTMLElement>();
   private tabButtons = new Map<TabId, HTMLButtonElement>();
   private tab: TabId = 'overview';
+  /** The header's Save button, while a record is shown. */
+  private saveBtn: HTMLButtonElement | null = null;
   /** A tab asked for before its data has loaded (a radar ring opens its parcel on the Radar tab). */
   private wanted: TabId | null = null;
   private back: string | null = null;
@@ -166,10 +172,15 @@ export class Drawer {
     if (!show && this.tab === 'debt') this.setTab('overview');
   }
 
-  private headButtons(): HTMLElement {
+  private headButtons(r?: ParcelRecord): HTMLElement {
+    this.saveBtn = r
+      ? (h('button', { type: 'button', class: 'icon-btn pp-save', 'aria-label': 'Save to a folder', onclick: () => this.handlers.onSave(this.saveBtn!, r) }, icon('save', 15)) as HTMLButtonElement)
+      : null;
+    this.syncSaved();
     return h(
       'div',
       { class: 'pp-actions' },
+      this.saveBtn,
       h('button', { type: 'button', class: 'icon-btn', title: 'Copy a link to this property', 'aria-label': 'Copy link', onclick: () => this.handlers.onCopyLink() }, icon('link', 15)),
       h('button', { type: 'button', class: 'icon-btn', title: 'Print or save a one-page brief', 'aria-label': 'Export property brief', onclick: () => this.handlers.onExport() }, icon('print', 15)),
       h('button', { type: 'button', class: 'icon-btn', title: 'Close', 'aria-label': 'Close property panel', onclick: () => this.handlers.onClose() }, icon('close', 15)),
@@ -273,6 +284,17 @@ export class Drawer {
     );
   }
 
+  /** The Save button shows whether this parcel is in a folder (call when the folders change). */
+  syncSaved(): void {
+    const b = this.saveBtn;
+    const pid = this.last?.r.parcel_id;
+    if (!b || !pid) return;
+    const names = this.handlers.savedIn(pid);
+    b.classList.toggle('on', names.length > 0);
+    b.setAttribute('aria-pressed', String(names.length > 0));
+    b.title = names.length ? `Saved in ${names.join(', ')}` : 'Save to a folder';
+  }
+
   private renderHead(r: ParcelRecord): void {
     const m = this.manifest;
     const county = COUNTY_META[r.county_code];
@@ -287,7 +309,7 @@ export class Drawer {
     ];
     clear(this.head);
     this.head.append(
-      this.headButtons(),
+      this.headButtons(r),
       this.backButton() ?? '',
       h(
         'div',

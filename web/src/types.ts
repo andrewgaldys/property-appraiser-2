@@ -411,6 +411,8 @@ export interface AppState {
   search: SearchSet | null;
   /** The owner whose profile is open: the map spotlights that group's parcels. */
   ownerFocus: OwnerRef | null;
+  /** A folder of saved parcels shown on the map (spotlit like an owner's parcels). */
+  folderFocus: { id: string; name: string; pids: string[] } | null;
 }
 
 /** An owner group: an owner name (n, name key), a shared mailing address (a, address key), or a lone parcel (p, its id). */

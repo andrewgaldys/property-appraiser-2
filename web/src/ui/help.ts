@@ -145,6 +145,7 @@ export class HelpDialog {
             { class: 'help-notes' },
             h('li', null, 'Each block is one parcel. ', h('b', null, 'Height'), ' is its assessed market value and ', h('b', null, 'color'), ' is its asset class. Change either, the basemap, or see the legend under Map.'),
             h('li', null, h('b', null, 'Click a parcel'), ' for its full record, in tabs: overview, building and land, value and tax, sales, owner and liens.'),
+            h('li', null, 'Its ', h('b', null, 'bookmark'), ' saves it into folders you name. Find them under Saved: open a parcel, show a folder on the map or export it as a CSV. Folders stay in this browser.'),
             h('li', null, 'Scroll to zoom. Drag with the right mouse button, or with two fingers, to tilt and turn.'),
             h('li', null, 'Shortcuts: ', h('kbd', null, '/'), ' search, ', h('kbd', null, 'S'), ' satellite lens, ', h('kbd', null, '?'), ' this guide, ', h('kbd', null, 'Esc'), ' close a panel.'),
           ),

@@ -9,7 +9,10 @@ import './styles/brief.css';
 import { DEFAULT_FILTERS, STARTER_SCREENS } from './config';
 import { DataStore } from './data';
 import { h, icon, toast } from './dom';
+import { Folders, snapshot, type Folder } from './folders';
+import { int } from './format';
 import { MapController } from './map/controller';
+import { nominalMax } from './map/layers';
 import { RadarLayer } from './map/radarLayer';
 import { Store, loadSavedView, saveView } from './state';
 import type { AppState, Bbox, Manifest, OwnerRef, ParcelRecord, Portfolio, PortfolioItem, TileProps } from './types';
@@ -27,9 +30,12 @@ import { OwnerProfile } from './ui/ownerProfile';
 import { ProspectingPanel } from './ui/prospecting';
 import { RadarPanel } from './ui/radarPanel';
 import { Rail } from './ui/rail';
+import { SavePicker } from './ui/savePicker';
+import { SavedParcelsPanel } from './ui/savedParcels';
 import { ResultsPanel } from './ui/results';
 import { SearchBox } from './ui/search';
-import { ownerRefOf } from './results';
+import { download, ownerRefOf, parcelsCsv, stamp } from './results';
+import type { IndexRow } from './parcelIndex';
 import { initSignals, isSignalPreset, setSignalFlags } from './signals';
 import { LocalScreenRepository, SCREEN_KEYS, paramsScreen, screenParams, type ScreenState } from './screens';
 import { MAX_SET, resolveSearch } from './search';
@@ -125,6 +131,7 @@ async function boot(): Promise<void> {
     ownerGroup: 'name',
     search: null,
     ownerFocus: null,
+    folderFocus: null,
     ...loadSavedView(),
     ...(linked
       ? { filters: linked.filters, ownerGroup: linked.ownerGroup, extrude: linked.extrude ?? 'value', shade: linked.shade ?? 'class' }
@@ -163,6 +170,10 @@ async function boot(): Promise<void> {
       ),
   });
 
+  // Saved parcels: folders kept in this browser, filled from the property page's Save button.
+  const folders = new Folders();
+  const savePicker = new SavePicker(folders);
+
   const drawer = new Drawer(document.getElementById('drawer')!, manifest, {
     onClose: () => clearSelection(),
     onSelectItem: (it: PortfolioItem) => void select(it.parcel_id, { fly: true, keepFocus: true }),
@@ -174,6 +185,8 @@ async function boot(): Promise<void> {
     onOwnerProfile: () => {
       if (current) void openOwner(refForRecord(current.rec));
     },
+    onSave: (anchor, r) => savePicker.toggle(anchor, r),
+    savedIn: (pid) => folders.of(pid).map((f) => f.name),
   }, aerial, data, entityCard, new SignalChips(data, manifest), new DebtCard(data, manifest));
 
   // Owner profile: the drawer-sized panel the parcel drawer opens on top of.
@@ -240,6 +253,11 @@ async function boot(): Promise<void> {
     onHelp: () => help.open(),
     onPanel: (id) => {
       if (id) results.preload(); // totals and match counts read the parcel table
+      // On a phone a panel and the property sheet would stack, the panel underneath: one sheet at a time.
+      if (id && onPhone()) {
+        if (drawer.isOpen) clearSelection();
+        if (profile.isOpen) closeOwner();
+      }
       if (id === 'radar') void radarPanel?.open();
       mapc.setLeftInset(rail.inset());
     },
@@ -318,8 +336,71 @@ async function boot(): Promise<void> {
     },
     (err) => console.error('Deal signals failed to load', err),
   );
-  rail.body('saved').append(prospecting.savedEl);
+  const savedParcels = new SavedParcelsPanel(folders, {
+    open: (p) => {
+      closePanelOnPhone();
+      void select(p.pid, { fly: true });
+    },
+    show: (f) => showFolder(f),
+    shownId: () => store.get().folderFocus?.id ?? null,
+    exportCsv: (f) => void exportFolder(f),
+  });
+  rail.body('saved').append(
+    h('section', { class: 'sv-part' }, h('h3', { class: 'sv-h' }, 'Parcels'), savedParcels.el),
+    h('section', { class: 'sv-part' }, h('h3', { class: 'sv-h' }, 'Searches'), prospecting.savedEl),
+  );
   prospecting.savedEl.open = true; // the panel is its header: the section inside never collapses
+  store.subscribe((s, prev) => {
+    if (s.folderFocus !== prev.folderFocus) savedParcels.refresh();
+  });
+  // The Save button's state, and the map's spotlight when the folder it shows changes.
+  folders.subscribe(() => {
+    drawer.syncSaved();
+    const ff = store.get().folderFocus;
+    if (!ff) return;
+    const f = folders.get(ff.id);
+    if (!f || !f.items.length) store.set({ folderFocus: null });
+    else if (f.name !== ff.name || f.items.length !== ff.pids.length || f.items.some((x, i) => x.pid !== ff.pids[i]))
+      store.set({ folderFocus: { id: f.id, name: f.name, pids: f.items.map((x) => x.pid) } });
+  });
+
+  /** Spotlight a folder's parcels on the map and frame them (null: stop). */
+  function showFolder(f: Folder | null): void {
+    if (!f || !f.items.length) {
+      store.set({ folderFocus: null });
+      return;
+    }
+    store.set({ folderFocus: { id: f.id, name: f.name, pids: f.items.map((x) => x.pid) } });
+    closePanelOnPhone();
+    mapc.fitItems(f.items);
+  }
+
+  /** A folder as a CSV: the same columns as the owner and parcel exports, from the parcel table. */
+  async function exportFolder(f: Folder): Promise<void> {
+    let ix = data.loadedIndex;
+    if (!ix) {
+      toast('Loading parcel data…', 1200);
+      ix = await data.parcelIndex().catch(() => null);
+    }
+    if (!ix) {
+      toast('Could not load parcel data. Check your connection and try again.');
+      return;
+    }
+    const index = ix;
+    const rows = f.items.map((x) => index.byPid.get(x.pid)).filter((r): r is IndexRow => !!r);
+    if (!rows.length) {
+      toast('None of these parcels are in the current data.');
+      return;
+    }
+    const base = `${window.location.origin}${window.location.pathname}`;
+    const slug = f.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'folder';
+    const pids = rows.map((r) => r.pid);
+    const ent = manifest.entities ? await data.entitiesFor(pids).catch(() => undefined) : undefined;
+    const debt = manifest.debt ? await data.debtFor(pids).catch(() => undefined) : undefined;
+    download(`pa2-${slug}-${stamp()}.csv`, parcelsCsv(rows, manifest.use_codes ?? {}, nominalMax(manifest), (pid) => `${base}#p=${pid}`, ent, debt));
+    const gone = f.items.length - rows.length;
+    toast(`Exported ${int(rows.length)} ${rows.length === 1 ? 'parcel' : 'parcels'}${gone ? ` (${int(gone)} no longer in the data)` : ''}`);
+  }
 
   // Map panel: the basemap switch, what height and color show (FilterPanel), then the legend.
   rail.body('map').prepend(h('div', { class: 'map-style' }, h('div', { class: 'field-label' }, 'Basemap'), new Toolbar(store).el));
@@ -398,6 +479,7 @@ async function boot(): Promise<void> {
   /** focus: spotlight the parcel's portfolio right away (top-owner picks). */
   async function select(pid: string, opts: { fly?: boolean; hint?: TileProps; keepFocus?: boolean; focus?: boolean } = {}): Promise<void> {
     const my = ++token;
+    savePicker.close();
     const prev = store.get();
     const hint = opts.hint;
     const samePortfolio =
@@ -421,6 +503,7 @@ async function boot(): Promise<void> {
       }
       store.set({ selection: { pid, nameKey: rec.owner_name_key, addrKey: rec.owner_addr_key } });
       current = { rec, portfolio: null };
+      if (folders.of(pid).length) folders.refresh(snapshot(rec)); // saved copies stay current
       drawer.render(rec, undefined, store.get().focus);
       setHashParam('p', pid);
       if (opts.fly) mapc.flyToParcel(rec);
@@ -438,6 +521,7 @@ async function boot(): Promise<void> {
 
   function clearSelection(): void {
     token++;
+    savePicker.close();
     current = null;
     store.set({ selection: null, focus: false });
     drawer.close();
@@ -621,10 +705,12 @@ async function boot(): Promise<void> {
       return;
     }
     if (e.key !== 'Escape' || brief.isOpen || help.isOpen) return;
+    if (savePicker.close(true)) return;
     if (radarLayer?.closeCard()) return;
     if (drawer.isOpen) clearSelection();
     else if (profile.isOpen) closeOwner();
     else if (rail.current) rail.open(null);
+    else if (store.get().folderFocus) store.set({ folderFocus: null });
   });
 }
 

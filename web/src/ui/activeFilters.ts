@@ -9,14 +9,16 @@ interface Chip {
   title: string;
   color?: string;
   remove: (f: Filters) => Partial<Filters>;
-  /** The search chip clears the search instead of a filter field. */
-  search?: boolean;
+  /** The search chip clears the search, the folder chip the folder shown on the map, instead of a filter field. */
+  kind?: 'search' | 'folder';
 }
 
-function chipsFor(f: Filters, search: SearchSet | null): Chip[] {
+const parcels = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'parcel' : 'parcels'}`;
+
+function chipsFor(f: Filters, search: SearchSet | null, folder: AppState['folderFocus']): Chip[] {
   const out: Chip[] = [];
-  if (search)
-    out.push({ label: `${search.label} · ${search.pids.length.toLocaleString('en-US')} ${search.pids.length === 1 ? 'parcel' : 'parcels'}`, title: 'Search results', remove: () => ({}), search: true });
+  if (folder) out.push({ label: `${folder.name} · ${parcels(folder.pids.length)}`, title: 'Saved folder shown on the map', remove: () => ({}), kind: 'folder' });
+  if (search) out.push({ label: `${search.label} · ${parcels(search.pids.length)}`, title: 'Search results', remove: () => ({}), kind: 'search' });
   for (const p of f.presets)
     out.push({
       label: PRESETS.find((x) => x.id === p)?.chip ?? p,
@@ -49,13 +51,13 @@ export class ActiveFilters {
     this.el = h('div', { class: 'active-filters', role: 'region', 'aria-label': 'Applied filters', hidden: true });
     this.render(store.get());
     store.subscribe((s, prev) => {
-      if (s.filters !== prev.filters || s.search !== prev.search) this.render(s);
+      if (s.filters !== prev.filters || s.search !== prev.search || s.folderFocus !== prev.folderFocus) this.render(s);
     });
   }
 
   private render(s: AppState): void {
     clear(this.el);
-    const chips = chipsFor(s.filters, s.search);
+    const chips = chipsFor(s.filters, s.search, s.folderFocus);
     this.el.hidden = chips.length === 0;
     if (!chips.length) return;
     const set = (patch: Partial<Filters>) => this.store.set({ filters: { ...this.store.get().filters, ...patch } });
@@ -64,7 +66,8 @@ export class ActiveFilters {
       ...chips.map((c) =>
         h(
           'span',
-          { class: `af-chip${c.search ? ' af-search' : ''}`, title: c.title },
+          { class: `af-chip${c.kind ? ` af-${c.kind}` : ''}`, title: c.title },
+          c.kind === 'folder' ? icon('save', 12) : null,
           c.color ? h('i', { class: 'af-sw', style: { background: c.color } }) : null,
           h('span', { class: 'af-text' }, c.label),
           h(
@@ -72,14 +75,15 @@ export class ActiveFilters {
             {
               type: 'button',
               class: 'af-x',
-              'aria-label': `Remove filter: ${c.label}`,
-              onclick: () => (c.search ? this.store.set({ search: null }) : set(c.remove(this.store.get().filters))),
+              'aria-label': c.kind === 'folder' ? `Stop showing ${c.label} on the map` : `Remove filter: ${c.label}`,
+              onclick: () =>
+                c.kind === 'search' ? this.store.set({ search: null }) : c.kind === 'folder' ? this.store.set({ folderFocus: null }) : set(c.remove(this.store.get().filters)),
             },
             icon('close', 12),
           ),
         ),
       ),
-      h('button', { type: 'button', class: 'af-reset', onclick: () => this.store.set({ filters: { ...DEFAULT_FILTERS }, search: null }) }, 'Reset all'),
+      h('button', { type: 'button', class: 'af-reset', onclick: () => this.store.set({ filters: { ...DEFAULT_FILTERS }, search: null, folderFocus: null }) }, 'Reset all'),
     );
   }
 }

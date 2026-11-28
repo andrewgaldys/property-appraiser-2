@@ -120,11 +120,17 @@ function ownerExpr(r: OwnerRef | null): Expr | null {
   return ['==', ['get', 'pid'], String(r.id)];
 }
 
-/** What the map lights up: an opened owner's parcels, else the selected parcel's portfolio. */
-const highlight = (s: AppState): Expr | null => ownerExpr(s.ownerFocus) ?? inPortfolio(s.selection);
-/** How far everything else recedes: strongly for a spotlight (owner profile or focus), less for a plain selection. */
-const strong = (s: AppState): boolean => !!s.ownerFocus || s.focus;
-const dimmed = (s: AppState): boolean => !!s.ownerFocus || !!s.selection;
+/** A folder's saved parcels (`match` on the id compiles to a lookup table). */
+function folderExpr(f: AppState['folderFocus']): Expr | null {
+  const pids = f ? [...new Set(f.pids)] : [];
+  return pids.length ? (['match', ['get', 'pid'], pids, true, false] as Expr) : null;
+}
+
+/** What the map lights up: an opened owner's parcels, else a folder shown on the map, else the selected parcel's portfolio. */
+const highlight = (s: AppState): Expr | null => ownerExpr(s.ownerFocus) ?? folderExpr(s.folderFocus) ?? inPortfolio(s.selection);
+/** How far everything else recedes: strongly for a spotlight (owner profile, folder or focus), less for a plain selection. */
+const strong = (s: AppState): boolean => !!s.ownerFocus || !!s.folderFocus || s.focus;
+const dimmed = (s: AppState): boolean => !!s.ownerFocus || !!s.folderFocus || !!s.selection;
 
 /**
  * Fill / extrusion / dot color. "Class" mode colors by asset class; metric modes use the

@@ -7,7 +7,7 @@ export type PanelId = 'filters' | 'radar' | 'saved' | 'map';
 const PANELS: { id: PanelId; label: string; title: string; icon: string }[] = [
   { id: 'filters', label: 'Filters', title: 'Filters', icon: 'filters' },
   { id: 'radar', label: 'Radar', title: 'Radar', icon: 'radar' },
-  { id: 'saved', label: 'Saved', title: 'Saved searches', icon: 'save' },
+  { id: 'saved', label: 'Saved', title: 'Saved', icon: 'save' },
   { id: 'map', label: 'Map', title: 'Map', icon: 'layers' },
 ];
 
