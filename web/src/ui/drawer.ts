@@ -1,8 +1,9 @@
 import { CLASS_BADGE, CLASS_COLORS, CLASS_FALLBACK, CLASS_SHORT, COUNTY_META } from '../config';
 import type { DataStore } from '../data';
-import { clear, copyButton, h, icon, type Child } from '../dom';
+import { clear, copyButton, extLink, h, icon, type Child } from '../dom';
 import { acres, compact, int, money, moneyFull, parcelId, pct, psf, ratio, saleDate, signedPct, sqft, titleCase } from '../format';
 import { classifiedRows, floodText, qualLong, qualShort, recording, rollRows, rollSales, type PropertyRecord, type Transfer } from '../roll';
+import { RADAR_COLORS, RADAR_GROUP, changeText, isUpcoming, radarDate, type RadarItem } from '../radar';
 import type { Manifest, ParcelRecord, Portfolio, PortfolioItem, TileProps } from '../types';
 import type { AerialCard } from './aerial';
 import type { DebtCard } from './debtCard';
@@ -24,9 +25,10 @@ export interface DrawerHandlers {
   onOwnerProfile(): void;
 }
 
-type TabId = 'overview' | 'building' | 'value' | 'sales' | 'owner' | 'debt';
+export type TabId = 'overview' | 'radar' | 'building' | 'value' | 'sales' | 'owner' | 'debt';
 const TABS: { id: TabId; label: string }[] = [
   { id: 'overview', label: 'Overview' },
+  { id: 'radar', label: 'Radar' },
   { id: 'building', label: 'Building & land' },
   { id: 'value', label: 'Value & tax' },
   { id: 'sales', label: 'Sales' },
@@ -69,11 +71,15 @@ export class Drawer {
   private panes = new Map<TabId, HTMLElement>();
   private tabButtons = new Map<TabId, HTMLButtonElement>();
   private tab: TabId = 'overview';
+  /** A tab asked for before its data has loaded (a radar ring opens its parcel on the Radar tab). */
+  private wanted: TabId | null = null;
   private back: string | null = null;
   private last: { r: ParcelRecord; portfolio: Portfolio | null | undefined; focus: boolean } | null = null;
   private rec: PropertyRecord | null = null;
   private recPid: string | null = null;
   private recState: 'none' | 'loading' | 'ready' = 'none';
+  /** The parcel's radar items (rezonings, development cases, public land deals), once loaded. */
+  private radar: RadarItem[] = [];
 
   constructor(
     root: HTMLElement,
@@ -90,7 +96,7 @@ export class Drawer {
     this.head = h('header', { class: 'pp-head' });
     this.tabBar = h('nav', { class: 'pp-tabs', role: 'tablist', 'aria-label': 'Property record' });
     for (const t of TABS) {
-      const b = h('button', { type: 'button', role: 'tab', class: 'pp-tab', 'aria-selected': 'false', onclick: () => this.setTab(t.id) }, t.label) as HTMLButtonElement;
+      const b = h('button', { type: 'button', role: 'tab', class: 'pp-tab', 'aria-selected': 'false', onclick: () => this.pickTab(t.id) }, t.label) as HTMLButtonElement;
       this.tabButtons.set(t.id, b);
       this.tabBar.append(b);
       this.panes.set(t.id, h('div', { class: 'pp-pane', role: 'tabpanel', hidden: true }));
@@ -119,6 +125,18 @@ export class Drawer {
     this.el.classList.remove('open');
     this.el.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('drawer-open');
+    this.wanted = null;
+  }
+
+  /** Open the next parcel on this tab (a radar ring opens its parcel on the Radar tab), once it has something to show. */
+  preferTab(id: TabId): void {
+    this.tab = id;
+    this.wanted = id;
+  }
+
+  private pickTab(id: TabId): void {
+    this.wanted = null;
+    this.setTab(id);
   }
 
   /** Show "Back to <owner>" at the top while this parcel was opened from an owner profile. */
@@ -203,6 +221,7 @@ export class Drawer {
       sales: () => this.sales(r, m),
       owner: () => this.owner(r, portfolio, focus),
       debt: () => this.debtPane(r),
+      radar: () => this.radarPane(),
     };
     for (const t of TABS) {
       const pane = this.panes.get(t.id)!;
@@ -210,7 +229,11 @@ export class Drawer {
       pane.append(...build[t.id]().filter((x): x is HTMLElement => !!x));
     }
     this.syncDebtTab(r.parcel_id);
-    if (!this.tabButtons.get(this.tab)!.hidden) this.setTab(this.tab);
+    this.tabButtons.get('radar')!.hidden = !this.radar.length;
+    if (this.wanted && !this.tabButtons.get(this.wanted)!.hidden) {
+      this.setTab(this.wanted);
+      this.wanted = null;
+    } else if (!this.tabButtons.get(this.tab)!.hidden) this.setTab(this.tab);
     else this.setTab('overview');
     this.scroller.scrollTop = scrollTop;
     this.open();
@@ -220,6 +243,19 @@ export class Drawer {
   private loadRecord(r: ParcelRecord): void {
     this.recPid = r.parcel_id;
     this.rec = null;
+    this.radar = [];
+    if (this.manifest.radar) {
+      const rpid = r.parcel_id;
+      void this.data.radarFor(rpid).then((items) => {
+        if (this.recPid !== rpid) return;
+        if (!items.length) {
+          this.wanted = null;
+          return;
+        }
+        this.radar = [...items].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+        if (this.last?.r.parcel_id === rpid) this.render(this.last.r, this.last.portfolio, this.last.focus);
+      }, () => undefined);
+    }
     this.recState = this.manifest.records ? 'loading' : 'none';
     if (!this.manifest.records) return;
     const pid = r.parcel_id;
@@ -301,13 +337,16 @@ export class Drawer {
         null,
         rows([
           ['Type', r.use_description || CLASS_BADGE[r.asset_class] || r.asset_class],
-          ['Owner', h('button', { type: 'button', class: 'pp-link', onclick: () => this.setTab('owner') }, r.owner_name || 'Not reported')],
+          ['Owner', h('button', { type: 'button', class: 'pp-link', onclick: () => this.pickTab('owner') }, r.owner_name || 'Not reported')],
           ['Last sale', r.last_sale_price != null ? `${moneyFull(r.last_sale_price)} · ${saleDate(r.last_sale_year, r.last_sale_month)}` : 'Not on record'],
           ['Held', hold.text],
           ['Assessed value', r.assessed_value != null && !isNominal(r.just_value, m) ? moneyFull(r.assessed_value) : null],
           ['Flood zone', floodText(this.rec?.flood ?? null)],
           ['Distance to coast', this.rec?.coast != null ? `${this.rec.coast < 0.1 ? 'Under 0.1' : this.rec.coast.toFixed(1)} mi` : null],
-          debtTab ? [this.debt!.title, h('button', { type: 'button', class: 'pp-link', onclick: () => this.setTab('debt') }, 'On record: see the tab')] : null,
+          debtTab ? [this.debt!.title, h('button', { type: 'button', class: 'pp-link', onclick: () => this.pickTab('debt') }, 'On record: see the tab')] : null,
+          this.radar.length
+            ? ['Radar', h('button', { type: 'button', class: 'pp-link', onclick: () => this.pickTab('radar') }, `${this.radar[0]!.label}${this.radar[0]!.date ? ` · ${radarDate(this.radar[0]!.date)}` : ''}${this.radar.length > 1 ? ` (+${this.radar.length - 1})` : ''}`)]
+            : null,
         ]),
       ),
       flags.length || deal ? this.signalGroup(flags, deal) : null,
@@ -481,6 +520,38 @@ export class Drawer {
       group('State business record', this.entity?.enabled ? this.entity.show(r.parcel_id, lookups) : h('div', null, ...lookups().filter((x): x is HTMLElement => x instanceof HTMLElement))),
       this.portfolioGroup(r, portfolio),
     ];
+  }
+
+  /** Every radar item on this parcel, newest first: what, who decides, the change, when, and the record. */
+  private radarPane(): (HTMLElement | null)[] {
+    return this.radar.map((x) => {
+      const steps = [...x.steps].reverse();
+      return h(
+        'section',
+        { class: 'pp-group rd-item' },
+        h('div', { class: 'rd-kind' }, h('i', { class: 'rd-sw', style: { borderColor: RADAR_COLORS[RADAR_GROUP[x.kind]] } }), x.label),
+        h('p', { class: 'rd-title' }, x.title),
+        rows([
+          ['Government', x.body ? `${x.gov} · ${x.body}` : x.gov],
+          ['Case', x.case],
+          ['Change', changeText(x) || null],
+          ['Acreage', x.acres ? `${x.acres.toLocaleString('en-US', { maximumFractionDigits: 2 })} ac` : null],
+          ['Address', x.addr],
+          [isUpcoming(x.date) ? 'Scheduled' : 'Latest', [x.status, radarDate(x.date)].filter(Boolean).join(' · ') || null],
+          ['Placed by', x.how],
+        ]),
+        steps.length > 1
+          ? h(
+              'ol',
+              { class: 'rd-steps' },
+              steps.map(([d, stage, status, url]) =>
+                h('li', null, h('span', null, radarDate(d)), extLink(url, { class: 'rd-step' }, [stage, status].filter(Boolean).join(' · ') || 'Agenda item')),
+              ),
+            )
+          : null,
+        x.url ? h('div', { class: 'pp-buttons' }, extLink(x.url, { class: 'btn ghost sm ext' }, icon('external', 13), 'Official record')) : null,
+      );
+    });
   }
 
   private debtPane(r: ParcelRecord): (HTMLElement | null)[] {

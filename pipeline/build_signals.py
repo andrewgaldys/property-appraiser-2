@@ -368,6 +368,19 @@ def load_debt(pids: set[str]) -> tuple[dict[str, dict], dict[str, dict]]:
     return debt, {k: v for k, v in sources.items() if k in ("sec", "flr", "treasury")}
 
 
+def load_radar(pids: set[str]) -> tuple[dict[str, list[dict]], dict[str, dict]]:
+    """Rezonings, development cases and public land deals per parcel (build_radar.py's last run)."""
+    path, rep = OUT_DIR / "radar" / "parcel_radar.json", OUT_DIR / "radar" / "report.json"
+    if not path.exists():
+        log("  no radar (python pipeline/build_radar.py --fetch): zoning and public-land signals skipped")
+        return {}, {}
+    radar = {pid: v for pid, v in json.loads(path.read_text()).items() if pid in pids}
+    r = json.loads(rep.read_text()) if rep.exists() else {}
+    log(f"  radar items on {len(radar):,} parcels")
+    return radar, {"radar": {"label": "City and county agendas and case records (the radar)", "as_of": (r.get("generated_at") or "")[:10] or None,
+                             "governments": sorted(r.get("per_government", {}))}}
+
+
 # ---------------------------------------------------------------------------
 # Run
 # ---------------------------------------------------------------------------
@@ -409,6 +422,7 @@ def run(*, parcels: Path = PARCELS, out: Path = WEB_DATA_DIR, publish: bool = Tr
     coast, coast_source = coast_distance(gdf)
     certs, tax_sources = tax_certificates(pids)
     debt, debt_sources = load_debt(pids)
+    radar, radar_source = load_radar(pids)
 
     hits: dict[str, list[G.Hit]] = {}
     this_year = AS_OF_YEAR
@@ -449,6 +463,9 @@ def run(*, parcels: Path = PARCELS, out: Path = WEB_DATA_DIR, publish: bool = Tr
         if d:
             h += G.loan_signals(d.get("loans", []), TODAY)
             h += G.lien_signals(d.get("liens", []))
+        rd = radar.get(pid)
+        if rd:
+            h += G.radar_signals(rd)
         if h:
             hits[pid] = h
 
@@ -462,6 +479,7 @@ def run(*, parcels: Path = PARCELS, out: Path = WEB_DATA_DIR, publish: bool = Tr
         "coastline": {"label": "U.S. Census TIGER/Line coastline", **(coast_source or {})},
         "tax": {"label": "County Tax Collector certificate lists", "per_county": tax_sources},
         **debt_sources,
+        **radar_source,
     }
     report = {
         "generated_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),

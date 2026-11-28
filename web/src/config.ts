@@ -86,6 +86,8 @@ export const PRESETS: { id: PresetId; label: string; chip: string }[] = [
   { id: 'taxcert', label: 'Tax certificate outstanding', chip: 'Tax certificate' },
   { id: 'loanmat', label: 'Loan maturing within 24 months', chip: 'Loan maturing' },
   { id: 'distress', label: 'Legal or debt distress', chip: 'Legal / debt distress' },
+  { id: 'zoning', label: 'Rezoning, land-use or development case', chip: 'Zoning case' },
+  { id: 'publicland', label: 'Government buying or selling', chip: 'Public land deal' },
 ];
 export const PRESET_IDS = PRESETS.map((p) => p.id);
 
@@ -99,6 +101,8 @@ export const SIGNAL_PRESETS: Partial<Record<PresetId, string[]>> = {
   taxcert: ['tax_certificate'],
   loanmat: ['loan_maturing'],
   distress: ['loan_distress', 'federal_lien'],
+  zoning: ['zoning_case'],
+  publicland: ['public_land'],
 };
 
 /**

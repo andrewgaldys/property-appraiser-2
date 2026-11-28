@@ -10,6 +10,7 @@ import { DEFAULT_FILTERS, STARTER_SCREENS } from './config';
 import { DataStore } from './data';
 import { h, icon, toast } from './dom';
 import { MapController } from './map/controller';
+import { RadarLayer } from './map/radarLayer';
 import { Store, loadSavedView, saveView } from './state';
 import type { AppState, Bbox, Manifest, OwnerRef, ParcelRecord, Portfolio, PortfolioItem, TileProps } from './types';
 import { ActiveFilters } from './ui/activeFilters';
@@ -24,6 +25,7 @@ import { HelpDialog } from './ui/help';
 import { Legend } from './ui/legend';
 import { OwnerProfile } from './ui/ownerProfile';
 import { ProspectingPanel } from './ui/prospecting';
+import { RadarPanel } from './ui/radarPanel';
 import { Rail } from './ui/rail';
 import { ResultsPanel } from './ui/results';
 import { SearchBox } from './ui/search';
@@ -190,6 +192,7 @@ async function boot(): Promise<void> {
     );
   }
 
+  let radarLayer: RadarLayer | null = null;
   const mapc: MapController = new MapController(
     mapEl,
     manifest,
@@ -198,6 +201,17 @@ async function boot(): Promise<void> {
     {
       onReady: () => {
         document.body.classList.add('map-ready');
+        // The radar draws over the parcels and takes hover and click first.
+        if (manifest.radar) {
+          radarLayer = new RadarLayer(mapc.map, tooltip, {
+            onParcel: (pid) => {
+              drawer.preferTab('radar');
+              void select(pid, { fly: false });
+            },
+          });
+          mapc.pointerOverlay = radarLayer;
+          void radarPanel?.restore();
+        }
         const pid = hashParam('p');
         const owner = hashParam('o');
         if (owner) void openOwnerFromHash(owner, !pid);
@@ -226,9 +240,30 @@ async function boot(): Promise<void> {
     onHelp: () => help.open(),
     onPanel: (id) => {
       if (id) results.preload(); // totals and match counts read the parcel table
+      if (id === 'radar') void radarPanel?.open();
       mapc.setLeftInset(rail.inset());
     },
   });
+
+  // The radar: rezonings, land-use changes, development cases and public land deals, before the roll.
+  const radarPanel = manifest.radar
+    ? new RadarPanel(manifest, data, {
+        layer: () => radarLayer,
+        viewBbox: () => mapc.viewBbox(),
+        onPick: (x) => {
+          closePanelOnPhone();
+          if (x.pids.length) {
+            drawer.preferTab('radar');
+            void select(x.pids[0]!, { fly: true });
+          } else if (x.lon != null && x.lat != null) {
+            mapc.map.flyTo({ center: [x.lon, x.lat], zoom: Math.max(mapc.map.getZoom(), 15.5) });
+            mapc.map.once('moveend', () => radarLayer?.openCard(x));
+          }
+        },
+      })
+    : null;
+  if (radarPanel) rail.body('radar').append(radarPanel.el);
+  else rail.hideButton('radar');
   /** On a phone a panel covers the map, so an action that changes the map closes it. */
   const closePanelOnPhone = () => {
     if (onPhone()) rail.open(null);
@@ -323,7 +358,10 @@ async function boot(): Promise<void> {
   mapEl.append(emptyNote);
   mapEl.append(results.el);
   mapEl.style.setProperty('--results-h', '0px');
-  mapc.map.on('moveend', () => results.mapMoved());
+  mapc.map.on('moveend', () => {
+    results.mapMoved();
+    if (rail.current === 'radar') radarPanel?.refresh();
+  });
   window.addEventListener('resize', () => results.relayout());
 
   // Search: owners, addresses, parcel IDs, property types, mailing addresses ("/" from anywhere).
@@ -583,6 +621,7 @@ async function boot(): Promise<void> {
       return;
     }
     if (e.key !== 'Escape' || brief.isOpen || help.isOpen) return;
+    if (radarLayer?.closeCard()) return;
     if (drawer.isOpen) clearSelection();
     else if (profile.isOpen) closeOwner();
     else if (rail.current) rail.open(null);

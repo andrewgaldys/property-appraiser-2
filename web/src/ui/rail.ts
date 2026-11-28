@@ -2,10 +2,11 @@ import { APP_NAME } from '../config';
 import { h, icon } from '../dom';
 
 /** The pop-up panels the rail opens. */
-export type PanelId = 'filters' | 'saved' | 'map';
+export type PanelId = 'filters' | 'radar' | 'saved' | 'map';
 
 const PANELS: { id: PanelId; label: string; title: string; icon: string }[] = [
   { id: 'filters', label: 'Filters', title: 'Filters', icon: 'filters' },
+  { id: 'radar', label: 'Radar', title: 'Radar', icon: 'radar' },
   { id: 'saved', label: 'Saved', title: 'Saved searches', icon: 'save' },
   { id: 'map', label: 'Map', title: 'Map', icon: 'layers' },
 ];
@@ -103,6 +104,12 @@ export class Rail {
 
   toggle(id: PanelId): void {
     this.open(this.currentId === id ? null : id);
+  }
+
+  /** Leave a button out (the Radar, when the bundle has no radar). */
+  hideButton(id: string): void {
+    const b = this.buttons.get(id);
+    if (b) b.hidden = true;
   }
 
   /** How many filter groups are applied (shown on the Filters button). */

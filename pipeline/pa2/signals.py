@@ -49,6 +49,8 @@ SIGNALS: list[SignalDef] = [
     SignalDef(13, "loan_maturing", "Loan maturing within 24 months", "debt", "sec"),
     SignalDef(14, "loan_distress", "Loan late, with the special servicer or in foreclosure", "debt", "sec"),
     SignalDef(15, "federal_lien", "Federal lien on the owner company", "lien", "flr"),
+    SignalDef(16, "zoning_case", "Rezoning, land-use or development case", "radar", "radar"),
+    SignalDef(17, "public_land", "Government buying or selling the land", "radar", "radar"),
 ]
 BY_CODE = {s.code: s for s in SIGNALS}
 
@@ -254,6 +256,27 @@ def lien_signals(liens: list[dict]) -> list[Hit]:
         chip = f"{what[0].upper()}{what[1:]} on owner company" + (f" ({_month_label(ln['filed'])})" if ln.get("filed") else "")
     return [Hit("federal_lien", chip, ln.get("filed"), max(x.get("conf", 0.85) for x in liens),
                 {k: ln[k] for k in ("doc", "holder", "how") if ln.get(k)} | ({"count": n} if n > 1 else {}))]
+
+
+RADAR_ZONING = {"rezoning", "land_use", "development"}
+RADAR_LAND = {"public_purchase", "public_sale"}
+
+
+def radar_signals(items: list[dict]) -> list[Hit]:
+    """From the parcel's radar items (build_radar.py): its latest zoning or development case, and its
+    latest public land purchase or sale."""
+    hits: list[Hit] = []
+    for code, kinds in (("zoning_case", RADAR_ZONING), ("public_land", RADAR_LAND)):
+        mine = [x for x in items if x.get("kind") in kinds]
+        if not mine:
+            continue
+        x = max(mine, key=lambda i: i.get("date") or "")
+        when = f" ({_month_label(x['date'][:7] + '-01')})" if x.get("date") and len(x["date"]) >= 7 else ""
+        change = f": {x['from']} to {x['to']}" if x.get("from") and x.get("to") else ""
+        chip = f"{x.get('label') or 'Case'}{change}{when}"
+        hits.append(Hit(code, chip, x.get("date"), float(x.get("conf") or 0.9),
+                        {k: x[k] for k in ("id", "gov", "status") if x.get(k)} | ({"count": len(mine)} if len(mine) > 1 else {})))
+    return hits
 
 
 def summarize(hits_by_pid: dict[str, list[Hit]], county_of: dict[str, int]) -> dict:

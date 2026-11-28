@@ -92,6 +92,14 @@ export class HelpDialog {
             )
           : null,
         m.debt ? h('li', null, h('b', null, m.debt.sources.sec ? 'Debt & liens: ' : 'Liens: '), debtNote(m)) : null,
+        m.radar
+          ? h(
+              'li',
+              null,
+              h('b', null, 'Radar: '),
+              `rezonings, land-use changes, development applications and public land purchases and sales, read from the agendas of ${m.radar.governments.join(', ')} (Legistar) and Miami-Dade County’s land management case records, since ${m.radar.since}. An item is placed on a parcel only when its record names one: a parcel ID, a street address that exists in the county, or the applicant as owner of record with the stated acreage agreeing. Each links to its official record. Not covered yet: St. Lucie County, Palm Beach County’s own commission, and Miami-Dade’s cities other than Doral and Coral Gables.`,
+            )
+          : null,
         m.records
           ? h(
               'li',

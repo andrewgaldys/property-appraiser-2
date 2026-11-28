@@ -66,6 +66,7 @@ const ICONS: Record<string, string> = {
   layers: 'M8 2.5l5.5 3L8 8.5l-5.5-3zM2.5 8.2L8 11.2l5.5-3M2.5 10.8L8 13.8l5.5-3',
   spark: 'M8 2v3M8 11v3M2 8h3M11 8h3M4 4l2 2M10 10l2 2M12 4l-2 2M6 10l-2 2',
   chart: 'M3 13.5V9M8 13.5V2.5M13 13.5V6',
+  radar: 'M8 2a6 6 0 110 12A6 6 0 018 2zM8 5a3 3 0 110 6 3 3 0 010-6zM8 8l4.3-4.3',
 };
 
 export function icon(name: keyof typeof ICONS | string, size = 14): SVGSVGElement {

@@ -1,6 +1,7 @@
 import type { GeoJSONSourceSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { RESIDENTIAL_CLASSES } from './config';
 import type { DebtRecord } from './debt';
+import { decodeRadar, type RadarItem } from './radar';
 import { decodeRecord, type PropertyRecord, type RawRecordRow } from './roll';
 import { toEntity, type EntityLink, type EntityMatch, type EntityRecord, type PrincipalGroup } from './entities';
 import { buildIndex, type ParcelIndex, type RawIndex } from './parcelIndex';
@@ -190,6 +191,32 @@ export class DataStore {
     const s = await this.cached(this.recordShards, shard, () => this.json<{ rows: Record<string, unknown> }>(spec.url.replace('{shard}', shard)));
     const row = s.rows[pid];
     return row ? decodeRecord(row as RawRecordRow, this.manifest, ref) : null;
+  }
+
+  // ---- The radar (manifest.radar) ---------------------------------------------------------------
+
+  private radarPromise: Promise<{ items: RadarItem[]; byPid: Map<string, RadarItem[]> }> | null = null;
+
+  /** Every radar item, fetched once (the map layer and the property page share it). */
+  radar(): Promise<{ items: RadarItem[]; byPid: Map<string, RadarItem[]> }> {
+    const spec = this.manifest.radar;
+    if (!spec) return Promise.resolve({ items: [], byPid: new Map() });
+    if (!this.radarPromise) {
+      this.radarPromise = this.json<{ fields: string[]; rows: unknown[][] }>(spec.url).then((raw) => {
+        const items = decodeRadar(raw);
+        const byPid = new Map<string, RadarItem[]>();
+        for (const it of items) for (const pid of it.pids) byPid.set(pid, [...(byPid.get(pid) ?? []), it]);
+        return { items, byPid };
+      });
+      this.radarPromise.catch(() => {
+        this.radarPromise = null;
+      });
+    }
+    return this.radarPromise;
+  }
+
+  async radarFor(pid: string): Promise<RadarItem[]> {
+    return (await this.radar()).byPid.get(pid) ?? [];
   }
 
   // ---- Debt records (manifest.debt) ------------------------------------------------------------

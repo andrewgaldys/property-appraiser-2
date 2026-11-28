@@ -102,6 +102,21 @@ export interface Manifest {
   debt?: DebtManifest;
   /** Every roll field, transfer, flood zone and coast distance per parcel (pipeline/build_records.py). */
   records?: RecordsManifest;
+  /** Rezonings, land-use changes, development cases and public land deals (pipeline/build_radar.py). */
+  radar?: RadarManifest;
+}
+
+export interface RadarManifest {
+  schema: string;
+  generated_at: string;
+  url: string;
+  bytes?: number;
+  since: string;
+  items: number;
+  placed: number;
+  kinds: Record<string, string>;
+  governments: string[];
+  sources: Record<string, { label: string; governments?: string[] }>;
 }
 
 /** The full property record per parcel: see pipeline/build_records.py and src/roll.ts. */
@@ -340,7 +355,7 @@ export type ExtrudeMode = 'flat' | 'value' | 'sqft' | 'hold';
 export type PresetId =
   | 'long' | 'underbuilt' | 'outside' | 'small' | 'trust'
   // Deal signals (data bundle's signals stage): see config SIGNAL_PRESETS.
-  | 'entity' | 'fundexit' | 'taxgap' | 'flood' | 'transfer' | 'taxcert' | 'loanmat' | 'distress';
+  | 'entity' | 'fundexit' | 'taxgap' | 'flood' | 'transfer' | 'taxcert' | 'loanmat' | 'distress' | 'zoning' | 'publicland';
 /** Top owners: group parcels by owner name, or by mailing address (reveals sponsors behind single-asset LLCs). */
 export type OwnerGrouping = 'name' | 'addr';
 /** "Color by": asset class (default) or a metric ramp. */

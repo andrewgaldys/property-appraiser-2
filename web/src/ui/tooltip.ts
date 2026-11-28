@@ -56,6 +56,19 @@ export class Tooltip {
     this.place();
   }
 
+  /** Any other content (the radar's rings): `key` keeps it from being rebuilt while the pointer stays. */
+  showContent(key: string, content: HTMLElement[], clientX: number, clientY: number): void {
+    this.last = { x: clientX, y: clientY };
+    if (this.pid !== key) {
+      this.pid = key;
+      window.clearTimeout(this.timer);
+      clear(this.el);
+      this.el.append(...content);
+    }
+    this.el.hidden = false;
+    this.place();
+  }
+
   private subtype(p: TileProps): string {
     if (p.cls === 'MF10' || p.cls === 'MF2_9') return CLASS_BADGE[p.cls]!;
     return (p.uc && this.manifest.use_codes?.[p.uc]) || CLASS_BADGE[p.cls] || p.cls;

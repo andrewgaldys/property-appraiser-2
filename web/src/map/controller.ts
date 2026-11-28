@@ -71,6 +71,9 @@ export class MapController {
   private ready = false;
   private rightInset = 0;
   private overlay: SatelliteOverlay | null = null;
+  /** A layer drawn over the parcels that takes hover and click first when it has something under the
+   *  pointer (the radar). Each returns true when it handled the event. */
+  pointerOverlay: { hover(e: MapMouseEvent): boolean; click(e: MapMouseEvent): boolean } | null = null;
   /** Registered-agent / manager addresses: never an owner group (see the manifest). */
   private agentKeys: Set<number>;
 
@@ -263,6 +266,10 @@ export class MapController {
   private bindEvents(): void {
     const canvas = this.map.getCanvas();
     this.map.on('mousemove', (e) => {
+      if (this.pointerOverlay?.hover(e)) {
+        this.setHover(undefined);
+        return;
+      }
       const f = this.pick(e);
       this.setHover(f);
       if (f) {
@@ -279,6 +286,7 @@ export class MapController {
     });
     this.map.on('movestart', () => this.tooltip.hide());
     this.map.on('click', (e) => {
+      if (this.pointerOverlay?.click(e)) return;
       const f = this.pick(e);
       if (f) this.events.onSelect(f.properties as TileProps);
       else this.events.onClear();

@@ -54,6 +54,7 @@ pipeline/
   build_entities.py                Sunbiz quarterly files + the joined roll -> web/public/data/entities (state business records)
   build_debt.py                    securitized loans (SEC CMBS reports) and federal liens (state registry) -> web/public/data/debt
   build_records.py                 every roll field, every transfer, flood zone and coast distance per parcel -> web/public/data/records
+  build_radar.py                   rezonings, land-use changes, development cases and public land deals -> web/public/data/radar
   build_signals.py                 deal signals (entity status, holds, values, flood, coast, tax certificates, debt) -> web/public/data/signals
   generate_sample_data.py          synthetic sample -> web/public/data (+ --emit-raw: FDOR-format test files)
   build_tiles.py                   re-tile from pipeline/out/parcels.parquet (e.g. after installing tippecanoe)
@@ -355,6 +356,23 @@ Opening a parcel shows a **Look up on Sunbiz** button under the owner, and again
 **In the app.** The Filters panel's *Owner signals* step adds a *Deal signals* group of presets (owner company dissolved or lapsed, fund exit window, taxes rising, flood zone, recent lender/estate/quick resale, tax certificate), with each one's parcel count; they combine with every other filter. A parcel shows its signal chips under the key facts (hover for source, record date and confidence); the owner profile counts each signal across the owner's parcels; both CSV exports add a *Deal signals* column. Signals are not in the map tiles yet: a signal preset filters the map by parcel ID.
 
 **Not yet.** Year-over-year value jumps need the prior-year rolls (requested from the Department of Revenue); tax delinquency covers only Palm Beach's county-held certificates until the six Tax Collectors' lists arrive.
+
+## Radar
+
+[pipeline/build_radar.py](pipeline/build_radar.py) reads what is coming before it reaches the tax roll: rezonings, land-use plan changes, development applications and public land purchases and sales.
+
+- **Agendas** ([pipeline/pa2/legistar.py](pipeline/pa2/legistar.py)): the public Legistar Web API behind the agenda sites of Broward County, Fort Lauderdale, Hollywood, Miramar, Doral, Coral Gables, Delray Beach, Wellington, Martin County and Indian River County (Palm Beach County's instance is empty). Items from the last 24 months whose titles mention land, zoning or a purchase are read with their body text; rezonings, land-use amendments and real-property purchases or sales are kept (code text amendments, equipment purchases, grants and easements are not). From the text come the case number, the zoning districts it moves between, the acreage, street addresses, parcel IDs and the applicant, and an application's readings and hearings are grouped into one item.
+- **Miami-Dade County land management cases** (Regulatory and Economic Resources, ArcGIS): zoning public hearings, Comprehensive Development Master Plan amendments, pre-application meetings, site plan reviews and plat requests in unincorporated Miami-Dade since last year, each with its folios. The layer repeats a case once per folio, so rows are grouped into one item per case, and a plat's filings (final plat, extension of time, correction) are grouped under its tentative plat number. Withdrawn applications and homeowners' cases on small residential lots are left out.
+- **Placing an item.** Only on what its record states: a parcel ID; a street address that exists in the county (and city); or, for an application, the applicant as owner of record with the stated acreage agreeing within 15%. Records outside the commercial dataset (farmland being rezoned, a county buying a vacant lot) are placed with [pipeline/pa2/allparcels.py](pipeline/pa2/allparcels.py), a local index of every parcel in the six counties (2.4 million: ID, address, owner, use, lot) from the Statewide Cadastral service, fetched once; positions come from the state layer for the parcels that matched. Anything else stays in the list, unplaced.
+
+```bash
+python pipeline/build_radar.py --fetch-parcels --fetch   # the parcel index (once, about 9 minutes), then the agendas and cases
+python pipeline/build_radar.py --fetch                   # refresh the agendas and cases
+```
+
+Outputs `pipeline/out/radar/` (`items.json` with how each was placed, `report.json` per government) and `web/public/data/radar/items.json` with `manifest.json` "radar"; a data build runs it, without fetching, before the signals.
+
+**In the app.** The rail's *Radar* panel draws a ring at each placed item (white: rezoning or land-use change; gray: development application; amber: public land purchase or sale), with a switch per kind and the items in the map view, upcoming hearings first. Hover a ring for the case; click it to open the parcel's *Radar* tab, or, outside the dataset, a card with the official record (cases that share a parcel share a ring and are listed together). The Filters panel's *Signals* adds *Rezoning, land-use or development case* and *Government buying or selling*.
 
 ## Property records
 
