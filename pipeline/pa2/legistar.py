@@ -404,7 +404,10 @@ def attachment_texts(client: "Client", name: str, mids: list[int], fetch: bool, 
 
 
 def detail_url(client: str, matter: dict) -> str:
-    return f"https://{client}.legistar.com/LegislationDetail.aspx?ID={matter['MatterId']}&GUID={matter.get('MatterGuid', '')}"
+    """The matter's page on the client's Legistar site. The site numbers its pages itself and answers the
+    API's MatterId and MatterGuid with "Invalid parameters!", but its Gateway page takes the API's id
+    and forwards to the matter's page (checked against each client's file numbers and titles)."""
+    return f"https://{client}.legistar.com/Gateway.aspx?M=L&ID={matter['MatterId']}"
 
 
 # ---- One item per case: an application's readings and hearings together --------------------------
