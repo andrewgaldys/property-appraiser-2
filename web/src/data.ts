@@ -54,8 +54,32 @@ export class DataStore {
     return new URL(rel, this.base).href;
   }
 
+  /**
+   * A data file's address, tagged with the time the build that wrote it ran. The manifest is always
+   * re-checked, but GitHub Pages lets a browser reuse any other file for 10 minutes, so without the tag
+   * a page loaded just after an update could pair the new manifest with the news saved before it.
+   * Each part of the data lives in the file or folder its manifest section is named after and carries
+   * that section's time; the daily radar refresh also rewrites the radar's signals.
+   */
+  private versioned(rel: string): string {
+    const url = this.url(rel);
+    const m = this.manifest as Manifest | undefined;
+    if (!m || rel === 'manifest.json') return url;
+    const latest = (...at: (string | undefined)[]) => at.filter(Boolean).sort().pop();
+    const own: Record<string, string | undefined> = {
+      news: m.news?.generated_at,
+      radar: m.radar?.generated_at,
+      signals: latest(m.signals?.generated_at, m.radar?.generated_at),
+      debt: m.debt?.generated_at,
+      records: m.records?.generated_at,
+      entities: m.entities?.generated_at,
+    };
+    const v = own[rel.split(/[/.]/)[0]] ?? m.generated_at;
+    return v ? `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(v)}` : url;
+  }
+
   private async json<T>(rel: string, init?: RequestInit): Promise<T> {
-    const res = await fetch(this.url(rel), init);
+    const res = await fetch(this.versioned(rel), init);
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${rel}`);
     return (await res.json()) as T;
   }
@@ -108,7 +132,7 @@ export class DataStore {
 
   /** The index is one large JSON file: read it as a stream so the wait can show progress. */
   private async indexJson(rel: string): Promise<RawIndex> {
-    const res = await fetch(this.url(rel));
+    const res = await fetch(this.versioned(rel));
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${rel}`);
     const total = this.manifest.index?.bytes;
     if (!total || !res.body) return (await res.json()) as RawIndex;
