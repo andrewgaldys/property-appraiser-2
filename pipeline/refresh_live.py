@@ -3,8 +3,9 @@
 
 The radar (city and county agendas, Miami-Dade land management cases) is fetched again and placed on
 parcels (build_radar.py), its two signals are swapped into the published signals (build_signals.py
-patch_radar), and manifest.json gets a "refresh" block (what is refreshed, how often, at what time,
-when it last ran) that the app's notice reads. Everything else in the bundle (parcels, roll records,
+patch_radar), South Florida real estate headlines are fetched (build_news.py), and manifest.json gets
+a "refresh" block (what is refreshed, how often, at what time, when it last ran) that the app's notice
+reads. Everything else in the bundle (parcels, roll records,
 sales, Sunbiz, liens, flood zones) stays as the last full data build published it.
 
 The andrewgaldys-site repository runs this in its GitHub Pages build every day (its cron, 17 9 * * *,
@@ -59,11 +60,20 @@ def refresh(out: Path) -> bool:
     return True
 
 
+def refresh_news(out: Path) -> bool:
+    import build_news
+
+    return build_news.run(out=out, publish=True) is not None
+
+
 def stamp(out: Path, every: str, at_utc: str) -> dict:
-    """The manifest's refresh block. `last` is the radar's own date, so a failed refresh shows as old."""
+    """The manifest's refresh block. `last` is the older of the radar's and the news's own dates, so a
+    part that failed to refresh shows the whole as old."""
     mf = out / "manifest.json"
     manifest = json.loads(mf.read_text())
-    block = {"what": "radar", "every": every, "at_utc": at_utc, "last": (manifest.get("radar") or {}).get("generated_at")}
+    parts = [k for k in ("radar", "news") if manifest.get(k)]
+    dates = [manifest[k].get("generated_at") for k in parts if manifest[k].get("generated_at")]
+    block = {"what": parts, "every": every, "at_utc": at_utc, "last": min(dates) if dates else None}
     manifest["refresh"] = block
     mf.write_text(json.dumps(manifest, separators=(",", ":")))
     return block
@@ -85,8 +95,14 @@ def main() -> int:
         except Exception as exc:
             traceback.print_exc()
             warn(f"Radar refresh failed ({exc}); the site keeps the radar it had")
+        try:
+            if not refresh_news(args.out):
+                warn("No news feed answered; the site keeps the news it had")
+        except Exception as exc:
+            traceback.print_exc()
+            warn(f"News refresh failed ({exc}); the site keeps the news it had")
     block = stamp(args.out, args.every, args.at_utc)
-    log(f"Refresh: every {block['every']} at {block['at_utc']} UTC; radar data from {block['last']}")
+    log(f"Refresh: {', '.join(block['what'])} every {block['every']} at {block['at_utc']} UTC; data from {block['last']}")
     return 0
 
 

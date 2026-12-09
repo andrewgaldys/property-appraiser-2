@@ -29,6 +29,10 @@ import { Legend } from './ui/legend';
 import { OwnerProfile } from './ui/ownerProfile';
 import { ProspectingPanel } from './ui/prospecting';
 import { RadarPanel } from './ui/radarPanel';
+import { SoldPanel } from './ui/soldPanel';
+import { NewsPanel } from './ui/newsPanel';
+import { setSoldIndex, soldReady } from './sold';
+import type { ParcelIndex } from './parcelIndex';
 import { Rail } from './ui/rail';
 import { SavePicker } from './ui/savePicker';
 import { SavedParcelsPanel } from './ui/savedParcels';
@@ -39,7 +43,6 @@ import type { IndexRow } from './parcelIndex';
 import { initSignals, isSignalPreset, setSignalFlags } from './signals';
 import { LocalScreenRepository, SCREEN_KEYS, paramsScreen, screenParams, type ScreenState } from './screens';
 import { MAX_SET, resolveSearch } from './search';
-import { Toolbar } from './ui/toolbar';
 import { Tooltip } from './ui/tooltip';
 import { updateNotice } from './ui/updateNotice';
 
@@ -125,8 +128,6 @@ async function boot(): Promise<void> {
     filters: { ...DEFAULT_FILTERS },
     extrude: 'value',
     shade: 'class',
-    basemap: 'dark',
-    lens: true,
     selection: null,
     focus: false,
     ownerGroup: 'name',
@@ -137,6 +138,9 @@ async function boot(): Promise<void> {
     ...(linked
       ? { filters: linked.filters, ownerGroup: linked.ownerGroup, extrude: linked.extrude ?? 'value', shade: linked.shade ?? 'class' }
       : {}),
+    // Satellite is the only map style (a view saved with another basemap or the lens comes back to it).
+    basemap: 'hybrid',
+    lens: false,
   });
   store.subscribe((s, prev) => {
     if (
@@ -260,6 +264,8 @@ async function boot(): Promise<void> {
         if (profile.isOpen) closeOwner();
       }
       if (id === 'radar') void radarPanel?.open();
+      if (id === 'sold') void soldPanel.open();
+      if (id === 'news') void newsPanel?.open();
       mapc.setLeftInset(rail.inset());
     },
   });
@@ -287,6 +293,41 @@ async function boot(): Promise<void> {
   const closePanelOnPhone = () => {
     if (onPhone()) rail.open(null);
   };
+
+  // Recently sold: last sales of $10,000 and up in the last 12 months, read from the parcel table.
+  const soldPanel = new SoldPanel(manifest, store, {
+    viewBbox: () => mapc.viewBbox(),
+    ensure: () => ensureSold(),
+    onPick: (r) => {
+      closePanelOnPhone();
+      void select(r.pid, { fly: true });
+    },
+  });
+  rail.body('sold').append(soldPanel.el);
+
+  // News: South Florida real estate headlines, refreshed daily with the radar.
+  const newsPanel = manifest.news ? new NewsPanel(manifest, data) : null;
+  if (newsPanel) rail.body('news').append(newsPanel.el);
+  else rail.hideButton('news');
+  /** The sold list (and the map's "Sold in the last 12 months" filter) once the parcel table is in. */
+  const soldIndexLoaded = (ix: ParcelIndex): void => {
+    setSoldIndex(ix);
+    const f = store.get().filters;
+    if (f.presets.includes('sold')) store.set({ filters: { ...f } }); // re-run the screen with the list
+    soldPanel.refresh();
+  };
+  async function ensureSold(): Promise<void> {
+    if (soldReady()) return;
+    const ix = data.loadedIndex ?? (await data.parcelIndex().catch(() => null));
+    if (ix && !soldReady()) soldIndexLoaded(ix);
+  }
+  data.onIndexProgress((fraction) => {
+    if (fraction === 1 && data.loadedIndex && !soldReady()) soldIndexLoaded(data.loadedIndex);
+  });
+  if (store.get().filters.presets.includes('sold')) void ensureSold();
+  store.subscribe((s, prev) => {
+    if (s.filters !== prev.filters && s.filters.presets.includes('sold') && !soldReady()) void ensureSold();
+  });
   window.addEventListener('resize', () => mapc.setLeftInset(rail.inset()));
 
   const panel = new FilterPanel({ filters: rail.body('filters'), insights: h('div'), map: rail.body('map') }, manifest, store, {
@@ -403,8 +444,7 @@ async function boot(): Promise<void> {
     toast(`Exported ${int(rows.length)} ${rows.length === 1 ? 'parcel' : 'parcels'}${gone ? ` (${int(gone)} no longer in the data)` : ''}`);
   }
 
-  // Map panel: the basemap switch, what height and color show (FilterPanel), then the legend.
-  rail.body('map').prepend(h('div', { class: 'map-style' }, h('div', { class: 'field-label' }, 'Basemap'), new Toolbar(store).el));
+  // Map panel: what height and color show (FilterPanel), then the legend. The basemap is always satellite.
   rail.body('map').append(new Legend(manifest, store).el);
 
   // Owners & parcels tables under the map: every matching parcel, grouped into owners.
@@ -443,6 +483,7 @@ async function boot(): Promise<void> {
   mapc.map.on('moveend', () => {
     results.mapMoved();
     if (rail.current === 'radar') radarPanel?.refresh();
+    if (rail.current === 'sold') soldPanel.refresh();
   });
   window.addEventListener('resize', () => results.relayout());
 

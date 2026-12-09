@@ -77,6 +77,7 @@ export const PRESETS: { id: PresetId; label: string; chip: string }[] = [
   { id: 'outside', label: 'Out-of-area owners', chip: 'Out-of-area owner' },
   { id: 'small', label: 'Small portfolio owners', chip: 'Small portfolio' },
   { id: 'trust', label: 'Estate / trust owned', chip: 'Estate / trust' },
+  { id: 'sold', label: 'Sold in the last 12 months', chip: 'Sold in last 12 months' },
   // Deal signals: shown when the data bundle has them (manifest.signals).
   { id: 'entity', label: 'Owner company dissolved or lapsed', chip: 'Company dissolved / lapsed' },
   { id: 'fundexit', label: 'Fund exit window (held 5-7 yrs, company owner)', chip: 'Fund exit window' },

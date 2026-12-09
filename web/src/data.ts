@@ -2,6 +2,7 @@ import type { GeoJSONSourceSpecification } from '@maplibre/maplibre-gl-style-spe
 import { RESIDENTIAL_CLASSES } from './config';
 import type { DebtRecord } from './debt';
 import { decodeRadar, type RadarItem } from './radar';
+import type { NewsItem } from './types';
 import { decodeRecord, type PropertyRecord, type RawRecordRow } from './roll';
 import { toEntity, type EntityLink, type EntityMatch, type EntityRecord, type PrincipalGroup } from './entities';
 import { buildIndex, type ParcelIndex, type RawIndex } from './parcelIndex';
@@ -196,6 +197,27 @@ export class DataStore {
   // ---- The radar (manifest.radar) ---------------------------------------------------------------
 
   private radarPromise: Promise<{ items: RadarItem[]; byPid: Map<string, RadarItem[]> }> | null = null;
+
+  private newsPromise: Promise<NewsItem[]> | null = null;
+
+  /** South Florida real estate headlines, newest first (manifest.news), fetched once. */
+  news(): Promise<NewsItem[]> {
+    const spec = this.manifest.news;
+    if (!spec) return Promise.resolve([]);
+    if (!this.newsPromise) {
+      this.newsPromise = this.json<{ fields: string[]; rows: unknown[][] }>(spec.url).then((raw) => {
+        const at = (f: string) => raw.fields.indexOf(f);
+        const [t, u, s, d] = [at('title'), at('url'), at('source'), at('date')];
+        return raw.rows
+          .map((r) => ({ title: String(r[t] ?? ''), url: String(r[u] ?? ''), source: String(r[s] ?? ''), date: String(r[d] ?? '') }))
+          .filter((x) => x.title && /^https?:\/\//i.test(x.url));
+      });
+      this.newsPromise.catch(() => {
+        this.newsPromise = null;
+      });
+    }
+    return this.newsPromise;
+  }
 
   /** Every radar item, fetched once (the map layer and the property page share it). */
   radar(): Promise<{ items: RadarItem[]; byPid: Map<string, RadarItem[]> }> {

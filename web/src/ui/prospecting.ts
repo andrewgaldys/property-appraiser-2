@@ -1,6 +1,7 @@
 import { LONG_HOLD_YEARS, PRESETS, STARTER_SCREENS, UNDERBUILT } from '../config';
 import { int } from '../format';
 import { hasSignalData, isSignalPreset, presetAvailable, presetMask, signalPids } from '../signals';
+import { SOLD_MIN_PRICE, soldSince } from '../sold';
 import { clear, h, icon, toast } from '../dom';
 import { describeScreen, type SavedScreen, type ScreenRepository, type ScreenState } from '../screens';
 import { loadUi, saveUi, type Store } from '../state';
@@ -34,6 +35,11 @@ function presetInfo(id: PresetId, m: Manifest): string {
       return `The owner name holds ${prospectingRules(m).small[0]} to ${prospectingRules(m).small[1]} parcels across ${area(m).the}, all in one asset class (grouped by owner name, not mailing address).`;
     case 'trust':
       return 'The owner name reads as a trust or an estate: TRUST, TRUSTEE, TR, ESTATE OF and the like. Land trusts count; REITs, banks and real-estate companies do not.';
+    case 'sold': {
+      const since = soldSince();
+      const from = new Date(Date.UTC(since.y, since.m - 1, 1)).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      return `The last sale was $${SOLD_MIN_PRICE.toLocaleString('en-US')} or more and closed in ${from} or later. Smaller transfers are nominal deeds, not sales. Sales reach the county records a month or more after closing, so the latest weeks are thin.`;
+    }
     default:
       return signalInfo(id, m);
   }

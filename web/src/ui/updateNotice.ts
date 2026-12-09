@@ -36,10 +36,11 @@ export function updateNotice(manifest: Manifest): HTMLElement | null {
   const r = manifest.refresh;
   if (!r) return null;
   const roll = manifest.records?.assessment_year ?? null;
+  const withNews = Array.isArray(r.what) && r.what.includes('news') && !!manifest.news;
   const el = h('div', {
     class: 'update-notice',
     role: 'status',
-    title: `The radar (rezonings, land-use changes, development applications and public land deals) is fetched again every day from city and county agendas and Miami-Dade case records.${roll ? ` Parcels, owners, values and sales come from the ${roll} tax roll, which the state publishes once a year.` : ''}`,
+    title: `The radar (rezonings, land-use changes, development applications and public land deals) is fetched again every day from city and county agendas and Miami-Dade case records${withNews ? ', and so are the South Florida real estate headlines under News' : ''}.${roll ? ` Parcels, owners, values and sales come from the ${roll} tax roll, which the state publishes once a year.` : ''}`,
   });
   const render = () => {
     const last = r.last ? new Date(r.last) : null;
@@ -49,7 +50,7 @@ export function updateNotice(manifest: Manifest): HTMLElement | null {
       h(
         'span',
         { class: 'un-full' },
-        'Radar data updates daily',
+        withNews ? 'Radar and news update daily' : 'Radar data updates daily',
         h('span', { class: 'un-sep' }, '·'),
         'Last update ',
         h('b', null, last ? FULL.format(last) : 'not yet'),

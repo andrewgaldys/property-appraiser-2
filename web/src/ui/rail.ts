@@ -2,11 +2,13 @@ import { APP_NAME } from '../config';
 import { h, icon } from '../dom';
 
 /** The pop-up panels the rail opens. */
-export type PanelId = 'filters' | 'radar' | 'saved' | 'map';
+export type PanelId = 'filters' | 'radar' | 'sold' | 'news' | 'saved' | 'map';
 
 const PANELS: { id: PanelId; label: string; title: string; icon: string }[] = [
   { id: 'filters', label: 'Filters', title: 'Filters', icon: 'filters' },
   { id: 'radar', label: 'Radar', title: 'Radar', icon: 'radar' },
+  { id: 'sold', label: 'Sold', title: 'Recently sold', icon: 'tag' },
+  { id: 'news', label: 'News', title: 'News', icon: 'news' },
   { id: 'saved', label: 'Saved', title: 'Saved', icon: 'save' },
   { id: 'map', label: 'Map', title: 'Map', icon: 'layers' },
 ];

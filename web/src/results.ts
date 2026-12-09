@@ -5,6 +5,7 @@ import { entityLabel, sunbizUrl } from './entity';
 import { parcelId } from './format';
 import { mailingLine, type IndexRow, type ParcelIndex } from './parcelIndex';
 import { flagsOf, isSignalPreset, presetMask, signalLabels, signalsReady } from './signals';
+import { isRecentSale, soldSince } from './sold';
 import type { Bbox, Filters, OwnerGrouping, OwnerRef, OwnerRow, SearchSet, TileProps, ViewStats } from './types';
 
 /**
@@ -107,6 +108,7 @@ export function matcher(f: Filters, search: SearchSet | null, nominal: number, v
   const btl = BTL_STEPS[f.btlStep] ?? Infinity;
   const pre = new Set(f.presets);
   const signalMasks = f.presets.filter(isSignalPreset).map(presetMask);
+  const since = soldSince();
   return (r) => {
     if (pids && !pids.has(r.pid)) return false;
     if (counties && !counties.has(r.co)) return false;
@@ -124,6 +126,7 @@ export function matcher(f: Filters, search: SearchSet | null, nominal: number, v
       if (pre.has('outside') && (r.oa ?? 0) < 1) return false;
       if (pre.has('small') && r.spf !== 1) return false;
       if (pre.has('trust') && r.et !== 1) return false;
+      if (pre.has('sold') && !isRecentSale(r, since)) return false;
       for (const m of signalMasks) if (!(flagsOf(r.pid) & m)) return false;
     }
     if (view && (r.lon < view[0] || r.lon > view[2] || r.lat < view[1] || r.lat > view[3])) return false;

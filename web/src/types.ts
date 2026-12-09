@@ -106,11 +106,32 @@ export interface Manifest {
   radar?: RadarManifest;
   /** The live site's scheduled refresh (pipeline/refresh_live.py): absent from a plain data build. */
   refresh?: RefreshManifest;
+  /** South Florida real estate headlines (pipeline/build_news.py), refreshed with the radar. */
+  news?: NewsManifest;
+}
+
+export interface NewsManifest {
+  schema: string;
+  url: string;
+  generated_at: string;
+  /** Headlines are kept this many days. */
+  days: number;
+  items: number;
+  sources: { name: string; home: string; items: number; ok: boolean }[];
+}
+
+export interface NewsItem {
+  title: string;
+  url: string;
+  source: string;
+  /** ISO time the publisher dated it. */
+  date: string;
 }
 
 /** What the live site refreshes on a schedule, how often, when (UTC) the new data is live, and when it last ran. */
 export interface RefreshManifest {
-  what: 'radar';
+  /** What the refresh covers (an older bundle says just 'radar'). */
+  what: ('radar' | 'news')[] | 'radar';
   every: 'day';
   /** HH:MM UTC. */
   at_utc: string;
@@ -367,7 +388,7 @@ export interface Portfolio {
 
 export type ExtrudeMode = 'flat' | 'value' | 'sqft' | 'hold';
 export type PresetId =
-  | 'long' | 'underbuilt' | 'outside' | 'small' | 'trust'
+  | 'long' | 'underbuilt' | 'outside' | 'small' | 'trust' | 'sold'
   // Deal signals (data bundle's signals stage): see config SIGNAL_PRESETS.
   | 'entity' | 'fundexit' | 'taxgap' | 'flood' | 'transfer' | 'taxcert' | 'loanmat' | 'distress' | 'zoning' | 'publicland';
 /** Top owners: group parcels by owner name, or by mailing address (reveals sponsors behind single-asset LLCs). */

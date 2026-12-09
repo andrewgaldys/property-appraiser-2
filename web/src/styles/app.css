@@ -1003,3 +1003,15 @@ body.drawer-open .update-notice, body.profile-open .update-notice { right: var(-
 @container (max-width: 920px) { .un-roll { display: none; } }
 @container (max-width: 740px) { .un-full, .un-dot { display: none; } .un-short { display: inline; } .un-short .un-sep { margin: 0 5px; } }
 @media (max-width: 720px) { body.drawer-open .update-notice, body.profile-open .update-notice { right: 0; } }
+
+/* ---- Recently sold (ui/soldPanel.ts; the list shares the radar panel's styles) ---- */
+.sd-sw { flex: none; width: 9px; height: 9px; border-radius: 2px; }
+.sd-panel .rd-row-top b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sd-note { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+
+/* ---- News (ui/newsPanel.ts; rows share the radar panel's list styles) ---- */
+.nw-day { padding: 12px 6px 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.nw-list > .nw-day:first-child { padding-top: 0; }
+.nw-row { color: inherit; text-decoration: none; }
+.nw-title { font-size: 13.5px; line-height: 1.4; color: var(--text); }
+.nw-row:hover .nw-title { text-decoration: underline; text-underline-offset: 3px; }
