@@ -1,5 +1,5 @@
 import type { DataStore } from '../data';
-import { extLink, h } from '../dom';
+import { extLink, h, icon } from '../dom';
 import type { Manifest, NewsItem } from '../types';
 
 const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -13,6 +13,17 @@ function dayLabel(iso: string, now = new Date()): string {
   if (key(d) === key(now)) return 'Today';
   if (key(d) === key(yesterday)) return 'Yesterday';
   return DAY.format(d);
+}
+
+/** A quiet tile where a story has no photo, or its photo would not load. */
+const noPhoto = (): HTMLElement => h('span', { class: 'nw-img nw-noimg', 'aria-hidden': 'true' }, icon('news', 18));
+
+/** The story's cover photo, loaded from the publisher's server when it scrolls into view. */
+function photo(src: string | null): HTMLElement {
+  if (!src) return noPhoto();
+  const img = h('img', { class: 'nw-img', src, alt: '', loading: 'lazy', decoding: 'async' }) as HTMLImageElement;
+  img.addEventListener('error', () => img.replaceWith(noPhoto()), { once: true });
+  return img;
 }
 
 /**
@@ -62,7 +73,12 @@ export class NewsPanel {
         h(
           'li',
           null,
-          extLink(x.url, { class: 'rd-row nw-row' }, h('span', { class: 'nw-title' }, x.title), h('span', { class: 'rd-row-meta' }, x.source)),
+          extLink(
+            x.url,
+            { class: 'rd-row nw-row' },
+            photo(x.image),
+            h('span', { class: 'nw-text' }, h('span', { class: 'nw-title' }, x.title), h('span', { class: 'rd-row-meta' }, x.source)),
+          ),
         ),
       );
     }

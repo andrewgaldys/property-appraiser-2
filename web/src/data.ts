@@ -207,9 +207,10 @@ export class DataStore {
     if (!this.newsPromise) {
       this.newsPromise = this.json<{ fields: string[]; rows: unknown[][] }>(spec.url).then((raw) => {
         const at = (f: string) => raw.fields.indexOf(f);
-        const [t, u, s, d] = [at('title'), at('url'), at('source'), at('date')];
+        const [t, u, s, d, im] = [at('title'), at('url'), at('source'), at('date'), at('image')];
+        const photo = (v: unknown) => (typeof v === 'string' && /^https:\/\//i.test(v) ? v : null);
         return raw.rows
-          .map((r) => ({ title: String(r[t] ?? ''), url: String(r[u] ?? ''), source: String(r[s] ?? ''), date: String(r[d] ?? '') }))
+          .map((r) => ({ title: String(r[t] ?? ''), url: String(r[u] ?? ''), source: String(r[s] ?? ''), date: String(r[d] ?? ''), image: im >= 0 ? photo(r[im]) : null }))
           .filter((x) => x.title && /^https?:\/\//i.test(x.url));
       });
       this.newsPromise.catch(() => {

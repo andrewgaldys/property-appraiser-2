@@ -1012,6 +1012,9 @@ body.drawer-open .update-notice, body.profile-open .update-notice { right: var(-
 /* ---- News (ui/newsPanel.ts; rows share the radar panel's list styles) ---- */
 .nw-day { padding: 12px 6px 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .nw-list > .nw-day:first-child { padding-top: 0; }
-.nw-row { color: inherit; text-decoration: none; }
-.nw-title { font-size: 13.5px; line-height: 1.4; color: var(--text); }
+.nw-row { color: inherit; text-decoration: none; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: start; }
+.nw-img { display: block; width: 96px; height: 64px; border-radius: 6px; object-fit: cover; background: var(--surface-2); }
+.nw-noimg { display: grid; place-items: center; color: var(--muted); }
+.nw-text { display: grid; gap: 3px; min-width: 0; }
+.nw-title { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 13.5px; line-height: 1.4; color: var(--text); }
 .nw-row:hover .nw-title { text-decoration: underline; text-underline-offset: 3px; }

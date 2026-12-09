@@ -126,6 +126,8 @@ export interface NewsItem {
   source: string;
   /** ISO time the publisher dated it. */
   date: string;
+  /** The story's cover photo on the publisher's server (https), when one was found. */
+  image: string | null;
 }
 
 /** What the live site refreshes on a schedule, how often, when (UTC) the new data is live, and when it last ran. */
