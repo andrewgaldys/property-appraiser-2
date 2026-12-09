@@ -556,6 +556,85 @@ def write_bundle(out: Path, hits: dict[str, list[G.Hit]], report: dict) -> None:
     log(f"  published -> {root}: flags {n_flags / 1e6:.1f} MB, detail {n_detail / 1e6:.1f} MB")
 
 
+RADAR_CODES = frozenset(s.code for s in G.SIGNALS if s.source == "radar")
+
+
+def patch_radar(out: Path = WEB_DATA_DIR) -> dict:
+    """Swap only the radar's signals (zoning case, public land deal) in the published bundle, from
+    build_radar.py's latest run. Every other signal stays as the last full build left it: this is the
+    daily refresh between full builds, which need inputs only a full data build has (the parcel table,
+    Sunbiz files, lien files, FEMA zones). Radar hits come last in a parcel's list, as in run()."""
+    from pa2.address import ParcelLookup
+
+    mf = out / "manifest.json"
+    manifest = json.loads(mf.read_text())
+    spec = manifest.get("signals")
+    root = out / "signals"
+    if not spec or not (root / "flags.json").exists():
+        log("Radar signals: no signals bundle to update (run build_signals.py): skipped")
+        return {}
+    cre = ParcelLookup.from_bundle(out)
+    county_of = {pid: int(p.county) for pid, p in cre.by_pid.items()}
+    radar, radar_source = load_radar(set(county_of))
+    new = {pid: hs for pid, hs in ((pid, G.radar_signals(items)) for pid, items in radar.items()) if hs}
+    bits = 0
+    for s in G.SIGNALS:
+        if s.code in RADAR_CODES:
+            bits |= 1 << s.bit
+
+    flags = json.loads((root / "flags.json").read_text())["rows"]
+    before = {pid for pid, m in flags.items() if m & bits}
+    for pid in before:
+        if flags[pid] & ~bits:
+            flags[pid] &= ~bits
+        else:
+            del flags[pid]
+    for pid, hs in new.items():
+        flags[pid] = flags.get(pid, 0) | G.mask(hs)
+    n_flags = _dump(root / "flags.json", {"fields": ["sg"], "rows": flags})
+
+    shard_hex = int(spec["detail"]["shard_hex"])
+    by_shard: dict[str, set[str]] = defaultdict(set)
+    for pid in before | set(new):
+        by_shard[fnv1a32(pid)[:shard_hex]].add(pid)
+    for shard, pids in sorted(by_shard.items()):
+        path = root / "detail" / f"{shard}.json"
+        doc = json.loads(path.read_text()) if path.exists() else {"fields": DETAIL_FIELDS, "rows": {}}
+        code_at = doc["fields"].index("code")
+        rows = doc["rows"]
+        for pid in pids:
+            kept = [r for r in rows.get(pid, []) if r[code_at] not in RADAR_CODES] + [h.row() for h in new.get(pid, [])]
+            if kept:
+                rows[pid] = kept
+            else:
+                rows.pop(pid, None)
+        _dump(path, doc)
+
+    # Counts as G.summarize makes them: parcels per signal, overall and per county (zeros left out).
+    per = {code: defaultdict(int) for code in RADAR_CODES}
+    for pid, hs in new.items():
+        for code in {h.code for h in hs}:
+            per[code][str(county_of.get(pid, ""))] += 1
+    for code in RADAR_CODES:
+        n = sum(per[code].values())
+        if n:
+            spec["counts"][code] = n
+        else:
+            spec["counts"].pop(code, None)
+        for cnt in spec["per_county"].values():
+            cnt.pop(code, None)
+        for co, n_co in per[code].items():
+            spec["per_county"].setdefault(co, {})[code] = n_co
+    spec["sources"].update(radar_source)
+    spec["flags"]["bytes"] = n_flags
+    spec["radar_updated_at"] = radar_source.get("radar", {}).get("as_of")
+    manifest["signals"] = spec
+    mf.write_text(json.dumps(manifest, separators=(",", ":"), default=list))
+    report = {code: spec["counts"].get(code, 0) for code in sorted(RADAR_CODES)}
+    log(f"Radar signals: {len(before):,} parcels had one, {len(new):,} have one now; " + ", ".join(f"{k} {v:,}" for k, v in report.items()))
+    return report
+
+
 def after_build(parcels: Path, out: Path) -> None:
     run(parcels=parcels, out=out)
 

@@ -41,6 +41,7 @@ import { LocalScreenRepository, SCREEN_KEYS, paramsScreen, screenParams, type Sc
 import { MAX_SET, resolveSearch } from './search';
 import { Toolbar } from './ui/toolbar';
 import { Tooltip } from './ui/tooltip';
+import { updateNotice } from './ui/updateNotice';
 
 // ---- URL hash: MapLibre owns `map=`, we own `p=` (selected parcel) ----------------
 /**
@@ -455,6 +456,12 @@ async function boot(): Promise<void> {
       void select(pid, { fly: true });
     },
   });
+  // Across the top of the map, on the live site: how often its data refreshes, when it last did and next will.
+  const notice = updateNotice(manifest);
+  if (notice) {
+    mapEl.append(notice);
+    mapEl.classList.add('has-notice');
+  }
   // Over the map, top-left: search, then the applied-filter chips beside it.
   const mapTop = h('div', { class: 'map-top' }, searchBox.el, new ActiveFilters(store).el);
   mapEl.append(mapTop);

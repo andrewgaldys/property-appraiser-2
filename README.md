@@ -200,16 +200,15 @@ Re-tile without re-reading the source: `pipeline/.venv/bin/python pipeline/build
 Both builders overwrite only their own files in `web/public/data/`. Check the size with `du -sh web/public/data`.
 The six-county cadastral bundle (about 266 MB, largest file 85 MB) can still be committed, but each rebuild adds roughly 170 MB to the repository's history, and GitHub rejects files over 100 MB, while Pages sites must stay under 1 GB. The full roll, more counties or condo units go past those limits. Before that, pick one of:
 
-- **GitHub Release asset (works with the included workflow).** Release assets can be up to 2 GB.
+- **GitHub Release asset.** Release assets can be up to 2 GB.
   ```bash
   tar -czf pa2-data.tar.gz -C web/public/data .
   ```
   ```bash
   gh release create data-2026F pa2-data.tar.gz --title "FDOR 2026F data bundle" --notes "Indian River to Miami-Dade"
   ```
-  Then add the repository variable `DATA_RELEASE_TAG=data-2026F` (Settings → Secrets and variables → Actions → Variables).
-  The deploy workflow unpacks it over `web/public/data/` before building.
-- **Object storage (R2 / S3).** Upload `web/public/data/` and set the repository variable `VITE_DATA_URL` to its public URL.
+  Then have the site's build (see *Deploy*) unpack it over `propertymap/web/public/data/` before the refresh and `npm run build`, e.g. `gh release download data-2026F --repo andrewgaldys/property-appraiser-2 --pattern pa2-data.tar.gz` and `tar -xzf`.
+- **Object storage (R2 / S3).** Upload `web/public/data/` and pass its public URL as `VITE_DATA_URL` to the site build's `npm run build`.
   Allow CORS `GET`/`HEAD` with the `Range` header and expose `ETag` (see the PMTiles cloud-storage docs).
 
 ## Map encoding
@@ -380,6 +379,12 @@ python pipeline/build_radar.py --fetch                   # refresh the agendas a
 
 Outputs `pipeline/out/radar/` (`items.json` with how each was placed, `report.json` per government) and `web/public/data/radar/items.json` with `manifest.json` "radar"; a data build runs it, without fetching, before the signals.
 
+**Daily refresh on the live site.** The radar is the part of the data that changes between tax rolls, so the live site fetches it again every day. [pipeline/refresh_live.py](pipeline/refresh_live.py) runs `build_radar.py --fetch`, then `build_signals.py`'s `patch_radar`, which swaps only the two radar signals into the published signals bundle: the rest needs inputs only a full data build has. It also writes a `refresh` block to `manifest.json` (every day, the UTC time new data is live, and the radar's date as `last`). The site's build runs it every morning before building the map (see *Deploy*), keeping `pipeline/raw/` (the parcel index, agenda texts, parcel positions) in the Actions cache. If a fetch fails, the published radar stays and the site still deploys. The app shows the block as a strip across the top of the map: how often the radar updates, the last update and the next one, in the viewer's time zone ([web/src/ui/updateNotice.ts](web/src/ui/updateNotice.ts)). A bundle without the block, such as a local data build, shows no strip. The refreshed data is not committed: run the radar locally to bring this repository's copy up to date.
+
+```bash
+python pipeline/refresh_live.py --every day --at-utc 09:30     # what the live build runs
+```
+
 **In the app.** The rail's *Radar* panel draws a ring at each placed item (white: rezoning or land-use change; gray: development application; amber: public land purchase or sale), with a switch per kind and the items in the map view, upcoming hearings first. Hover a ring for the case; click it to open the parcel's *Radar* tab, or, outside the dataset, a card with the official record (cases that share a parcel share a ring and are listed together). The Filters panel's *Signals* adds *Rezoning, land-use or development case* and *Government buying or selling*.
 
 ## Property records
@@ -424,12 +429,13 @@ Outputs: `pipeline/out/debt/` (`cmbs_fl.json`, the Florida loans; `loans.csv` an
 Imagery: Esri World Imagery tiles (`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`), keyless, credited on the map as "Imagery © Esri, Maxar, Earthstar Geographics, GIS User Community".
 Esri's terms of use apply to this service. Check them before a public or commercial launch; keyed access is available through an ArcGIS Location Platform account if needed.
 
-## Deploy to GitHub Pages
+## Deploy
 
-1. Push to GitHub, then set **Settings → Pages → Source: GitHub Actions**.
-2. Every push to `main` runs [.github/workflows/deploy.yml](.github/workflows/deploy.yml): it fetches the release bundle if `DATA_RELEASE_TAG` is set, builds `web/` and publishes `web/dist`.
+The map lives at **https://andrewgaldys.com/propertymap/**. The personal site's repository, `andrewgaldys/andrewgaldys-site`, publishes it. Its workflow checks out this repository's `main` and refreshes the radar (`pipeline/refresh_live.py`). It then builds `web/` and puts `web/dist` under `/propertymap/` next to the site's own pages. It runs on every push to the site, once a day at 09:17 UTC (new data is live around 09:30 UTC), and by hand: `gh workflow run deploy.yml -R andrewgaldys/andrewgaldys-site`. After pushing a change here, run it by hand so the map updates right away.
 
-Asset paths are relative (`base: './'`), so the site works under `/<repo>/` or a custom domain.
+This repository's own workflow, [.github/workflows/deploy.yml](.github/workflows/deploy.yml), type-checks and builds every push to `main` as a check. It publishes the repository's GitHub Pages address (andrewgaldys.github.io/property-appraiser-2/) as [web/forward/](web/forward/index.html), a page that forwards to the map's home and keeps a link's map position and parcel.
+
+Asset paths are relative (`base: './'`), so the build works under any folder or domain.
 For a local check of the production build, use `npm run preview`; Python's `http.server` does not support Range requests, which PMTiles needs.
 
 Right after a data deploy, a Range request can come back as the whole file (HTTP 200). Chrome does this when it revalidates ranges it cached from the previous file, and so can a CDN edge that hasn't cached the new one yet.

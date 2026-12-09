@@ -987,3 +987,19 @@ a.rd-row { color: inherit; text-decoration: none; }
 .af-folder { max-width: min(420px, 100%); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .af-folder > .icon { flex: none; }
 .af-folder > .icon path { fill: currentColor; }
+
+/* ---- The live site's update notice: a strip across the top of the map (ui/updateNotice.ts) ---- */
+.has-notice { --notice-h: 30px; }
+.update-notice { container-type: inline-size; position: absolute; left: 0; right: 0; top: 0; z-index: 5; height: var(--notice-h); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; background: rgba(9, 9, 9, 0.94); border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; transition: right 0.28s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.update-notice b { font-weight: 500; color: var(--text-2); }
+.un-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); }
+.un-sep { margin: 0 8px; color: var(--muted); opacity: 0.55; }
+.un-full, .un-short { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.un-short { display: none; }
+body.drawer-open .update-notice, body.profile-open .update-notice { right: var(--drawer-w); }
+.has-notice .map-top { top: calc(12px + var(--notice-h)); }
+.has-notice .maplibregl-ctrl-top-right { top: var(--notice-h); }
+/* By the strip's own width (it narrows when a property is open): the long line is 850 px, 662 without the roll. */
+@container (max-width: 920px) { .un-roll { display: none; } }
+@container (max-width: 740px) { .un-full, .un-dot { display: none; } .un-short { display: inline; } .un-short .un-sep { margin: 0 5px; } }
+@media (max-width: 720px) { body.drawer-open .update-notice, body.profile-open .update-notice { right: 0; } }

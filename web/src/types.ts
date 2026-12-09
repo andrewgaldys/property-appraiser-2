@@ -104,6 +104,18 @@ export interface Manifest {
   records?: RecordsManifest;
   /** Rezonings, land-use changes, development cases and public land deals (pipeline/build_radar.py). */
   radar?: RadarManifest;
+  /** The live site's scheduled refresh (pipeline/refresh_live.py): absent from a plain data build. */
+  refresh?: RefreshManifest;
+}
+
+/** What the live site refreshes on a schedule, how often, when (UTC) the new data is live, and when it last ran. */
+export interface RefreshManifest {
+  what: 'radar';
+  every: 'day';
+  /** HH:MM UTC. */
+  at_utc: string;
+  /** ISO time of the data now published (the radar's own date). */
+  last: string | null;
 }
 
 export interface RadarManifest {

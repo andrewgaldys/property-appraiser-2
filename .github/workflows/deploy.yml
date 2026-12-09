@@ -1,14 +1,12 @@
-# Builds web/ and publishes it to GitHub Pages.
+# The map's home is https://andrewgaldys.com/propertymap/: the andrewgaldys-site repository builds it
+# from this repository's main branch, and refreshes its radar every day (pipeline/refresh_live.py).
 #
-# One-time setup: Settings -> Pages -> Source: "GitHub Actions".
-#
-# Optional repository variables (Settings -> Secrets and variables -> Actions -> Variables):
-#   DATA_RELEASE_TAG    tag of a GitHub Release holding pa2-data.tar.gz (the production data
-#                       bundle, see README). Unpacked over web/public/data before the build.
-#   VITE_DATA_URL       serve the data bundle from elsewhere (e.g. an R2/S3 bucket) instead.
-#   VITE_BASEMAP_STYLE  replace the built-in OpenFreeMap monochrome basemap with a style URL.
+# This workflow checks that every push still type-checks and builds, and publishes this repository's
+# own GitHub Pages address (andrewgaldys.github.io/property-appraiser-2/) as a page that forwards to
+# the map's home, keeping a link's map position and parcel (#map=…&p=…). Settings -> Pages -> Source
+# is "GitHub Actions".
 
-name: Deploy to GitHub Pages
+name: Build check and forward
 
 on:
   push:
@@ -27,9 +25,6 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
     steps:
       - uses: actions/checkout@v4
 
@@ -39,33 +34,18 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Use production data bundle from a GitHub Release
-        if: ${{ vars.DATA_RELEASE_TAG != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ vars.DATA_RELEASE_TAG }}
-        run: |
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'pa2-data.tar.gz' --dir "$RUNNER_TEMP"
-          rm -rf public/data
-          mkdir -p public/data
-          tar -xzf "$RUNNER_TEMP/pa2-data.tar.gz" -C public/data
-          test -f public/data/manifest.json
-          du -sh public/data
-
-      - name: Install dependencies
-        run: npm ci
-
       - name: Type-check and build
-        run: npm run build
-        env:
-          VITE_DATA_URL: ${{ vars.VITE_DATA_URL }}
-          VITE_BASEMAP_STYLE: ${{ vars.VITE_BASEMAP_STYLE }}
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
 
       - uses: actions/configure-pages@v5
 
-      - uses: actions/upload-pages-artifact@v3
+      - name: Publish the forwarding page
+        uses: actions/upload-pages-artifact@v3
         with:
-          path: web/dist
+          path: web/forward
 
   deploy:
     needs: build
